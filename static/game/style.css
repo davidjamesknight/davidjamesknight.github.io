@@ -1,284 +1,1093 @@
+/* =========================
+   Chescape styles
+
+   Sizes are fixed, in CSS pixels (iOS points), so pieces, text and buttons are the same
+   physical size on every phone and only the empty space around the board changes. The app is
+   portrait only (set in the iOS project); viewport units just fill the screen and keep the
+   board inside phones shorter than an iPhone SE.
+   ========================= */
+
 :root {
+  /* Material palette */
   --grey-900: #212121;
   --grey-850: #323232;
   --grey-800: #424242;
   --grey-700: #616161;
   --grey-600: #757575;
+  --grey-500: #9e9e9e;
   --white: #ffffff;
   --black: #000000;
-  --teal: #1de9b6;
+  --teal: #1de9b6; /* your piece and the goal only (and the menu) */
   --teal-A700: #00bfa5;
+  /* Trophy metals, muted picks from the Material palette (the one exception to teal-only) */
+  --amber-200: #ffe082;
+  --blue-grey-200: #b0bec5;
+  --brown-300: #a1887f;
+
+  --menu-size: 44px;
+  --edge: 16px; /* distance of the counter and menu button from the screen's edges */
 }
 
+/* Board size follows its shape (set from game.js): 7 x 3 wide, 8 x 2 classic. Squares are
+   80px; on an iPhone SE the board nearly reaches the top and bottom of the screen (its
+   corner squares are blank, so the counter and menu button sit beside them). */
 body {
-  font-family: "Arial", sans-serif;
+  --rows: 7;
+  --cols: 3;
+  --gap: 4px;
+  --tile-size: min(80px, calc((100dvh - 24px - (var(--rows) - 1) * var(--gap)) / var(--rows)));
+  --board-w: calc(var(--cols) * var(--tile-size) + (var(--cols) - 1) * var(--gap));
+  --board-h: calc(var(--rows) * var(--tile-size) + (var(--rows) - 1) * var(--gap));
+}
+
+body[data-rows="8"] {
+  --rows: 8;
+}
+
+body[data-cols="2"] {
+  --cols: 2;
+}
+
+/* =========================
+   Base layout
+   ========================= */
+body {
+  /* One font for all text: the system UI font (SF Pro on iOS).
+     Tabular digits keep the move counter from shifting as it changes. */
+  font-family: system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
   background: var(--black);
   margin: 0;
-  height: 100vh;
-  width: 100vw;
   overflow: hidden;
 }
 
+button {
+  font: inherit;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* The board, centered on the screen both ways */
 #main-layout {
   display: flex;
-  width: 100%;
-  height: 100%;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
 }
 
 .side-column {
   flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding-top: 2vh;
 }
 
 #game-container {
   display: flex;
   justify-content: center;
   align-items: center;
-  width: calc(25vh + 0.5vh);
-  height: 100vh;
+  flex: none;
+  width: var(--board-w);
 }
 
+.hidden {
+  display: none !important;
+}
+
+/* =========================
+   Loading screen: your piece rises into the exit, the name fades in, then it all fades out
+   ========================= */
+#splash {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  background: var(--black);
+  transition: opacity 0.5s ease;
+}
+
+#splash.gone {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Same arched teal door as the exit on the board */
+.splash-door {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 88px;
+  height: 88px;
+  overflow: hidden;
+  border-radius: 44px 44px 3px 3px;
+  background: radial-gradient(closest-side, var(--teal) 45%, var(--teal-A700) 130%);
+  box-shadow: inset 0 0 0 3px rgba(0, 77, 64, 0.55), inset 0 0 20px 2px rgba(0, 77, 64, 0.5);
+}
+
+.splash-piece {
+  font-family: Arial, sans-serif;
+  font-size: 66px;
+  line-height: 1;
+  color: var(--grey-900);
+  animation: splashRise 0.7s cubic-bezier(0.2, 0.8, 0.3, 1) 0.15s both;
+}
+
+.splash-title {
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--white);
+  animation: splashFade 0.6s ease-out 0.45s both;
+}
+
+@keyframes splashRise {
+  from {
+    transform: translateY(70%);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@keyframes splashFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* =========================
+   Move counter: top-left corner of the screen (top-right when the menu is top-left)
+   ========================= */
+#counter {
+  position: fixed;
+  z-index: 50;
+  top: calc(env(safe-area-inset-top, 0px) + var(--edge));
+  left: calc(env(safe-area-inset-left, 0px) + var(--edge));
+  min-width: var(--menu-size);
+  text-align: center;
+  user-select: none;
+}
+
+body[data-menu-pos="tl"] #counter {
+  left: auto;
+  right: calc(env(safe-area-inset-right, 0px) + var(--edge));
+}
+
+/* The counter, its label and the menu bars share one grey */
+#move-count {
+  font-size: 40px;
+  line-height: 1;
+  color: var(--grey-600);
+  transition: color 1.2s ease-out, text-shadow 1.2s ease-out;
+}
+
+#move-count.flash {
+  color: var(--teal);
+  text-shadow: 0 0 12px var(--teal);
+  transition: none;
+}
+
+#move-label {
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--grey-600);
+}
+
+/* =========================
+   Menu button: one of the screen's four corners (body[data-menu-pos])
+   ========================= */
+#menu-btn {
+  position: fixed;
+  z-index: 100;
+  top: calc(env(safe-area-inset-top, 0px) + var(--edge));
+  right: calc(env(safe-area-inset-right, 0px) + var(--edge));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--menu-size);
+  height: var(--menu-size);
+  border-radius: 10px;
+  background: var(--grey-900);
+  color: var(--grey-600);
+  transition: color 0.15s ease, transform 0.15s ease;
+}
+
+#menu-btn:active {
+  color: var(--teal);
+  transform: scale(0.92);
+}
+
+#menu-btn svg {
+  width: 24px;
+  height: 24px;
+}
+
+body[data-menu-pos$="l"] #menu-btn {
+  right: auto;
+  left: calc(env(safe-area-inset-left, 0px) + var(--edge));
+}
+
+body[data-menu-pos^="b"] #menu-btn {
+  top: auto;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + var(--edge));
+}
+
+/* Line icons share one style */
+#menu-btn svg,
+.sheet-row svg,
+.sheet-close svg,
+.modal-close svg,
+.icon-link svg,
+.meter-next svg,
+.chapter-detail svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* =========================
+   Board
+   ========================= */
 #board-wrapper {
   position: relative;
-  width: 100%;
-  height: calc(100vh - 1vh);
+  width: var(--board-w);
+  height: var(--board-h);
 }
 
 #board {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  grid-template-rows: repeat(8, 1fr);
-  gap: 0.5vh;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
+  gap: var(--gap);
   width: 100%;
   height: 100%;
 }
 
 .square {
-  background: var(--grey-900);
+  position: relative;
   display: flex;
   justify-content: center;
   align-items: center;
-  color: var(--white);
-  font-size: 10vh;
+  min-width: 0;
+  min-height: 0;
+  background-color: var(--grey-900);
+  transition: background-color 0.4s ease-out;
   cursor: pointer;
-  text-shadow: 0 0 5vh var(--grey-600);
-  animation: backgroundFlash 12s infinite ease-in-out;
-  transition: transform 0.2s, box-shadow 0.3s;
 }
 
-.king {
-  color: var(--teal);
+.square.empty {
+  cursor: default;
 }
 
-.square.unmovable {
-  color: var(--grey-700);
-  text-shadow: none;
+/* Unplayable squares: blank space, including during the light wave */
+.square.gap {
+  visibility: hidden;
 }
 
-/* --- Pulse Animation Delays --- */
-#sq-7-0,
-#sq-7-1 {
-  animation-delay: 0s;
-}
-#sq-6-0,
-#sq-6-1 {
-  animation-delay: 0.125s;
-}
-#sq-5-0,
-#sq-5-1 {
-  animation-delay: 0.25s;
-}
-#sq-4-0,
-#sq-4-1 {
-  animation-delay: 0.375s;
-}
-#sq-3-0,
-#sq-3-1 {
-  animation-delay: 0.5s;
-}
-#sq-2-0,
-#sq-2-1 {
-  animation-delay: 0.625s;
-}
-#sq-1-0,
-#sq-1-1 {
-  animation-delay: 0.75s;
-}
-#sq-0-0,
-#sq-0-1 {
-  animation-delay: 0.875s;
+/* The exit: a teal door (your piece and the exit only) with an arched top, a darker frame and
+   an inner glow that slowly breathes. Only your piece can step in. */
+.square.goal {
+  overflow: visible;
+  border-radius: 40px 40px 3px 3px;
+  background: radial-gradient(closest-side, var(--teal) 45%, var(--teal-A700) 130%);
+  box-shadow: inset 0 0 0 3px rgba(0, 77, 64, 0.55), inset 0 0 20px 2px rgba(0, 77, 64, 0.5); /* teal 900 */
+  animation: goalPulse 2.5s ease-in-out infinite alternate;
+  cursor: default;
 }
 
-@keyframes backgroundFlash {
+@keyframes goalPulse {
+  from {
+    box-shadow: inset 0 0 0 3px rgba(0, 77, 64, 0.55), inset 0 0 20px 2px rgba(0, 77, 64, 0.15);
+  }
+  to {
+    box-shadow: inset 0 0 0 3px rgba(0, 77, 64, 0.55), inset 0 0 20px 2px rgba(0, 77, 64, 0.6);
+  }
+}
+
+/* One-shot wave of light that travels up from your piece's row (started from game.js) */
+.square.wave {
+  animation: waveRise 0.9s ease-in-out;
+}
+
+@keyframes waveRise {
   0%,
-  5%,
   100% {
-    background: var(--grey-900);
+    background-color: var(--grey-900);
   }
-  2.5% {
-    background: var(--grey-850);
-  }
-}
-
-#finish-line {
-  z-index: 5;
-  position: absolute;
-  height: 0.5vh;
-  top: 0;
-  width: 100%;
-  animation: pulse-teal-background 2s infinite alternate ease-in-out;
-}
-
-@keyframes pulse-teal-background {
-  0% {
-    background-color: var(--teal);
-    box-shadow: 0 0.5vh 1vh 0 var(--teal);
-  }
-  100% {
-    background-color: var(--teal-A700);
-    box-shadow: 0 0.5vh 1vh 0 var(--teal-A700);
+  40% {
+    background-color: var(--grey-850);
   }
 }
 
-/* --- UI Controls --- */
-.control-group {
-  display: flex;
-  flex-direction: column;
-  gap: 1vh;
-  align-items: center;
+/* =========================
+   Pieces (Unicode glyphs)
+   ========================= */
+.piece {
+  display: block;
+  /* Glyph font for the pieces, kept separate so their shapes don't change with the text font */
+  font-family: Arial, sans-serif;
+  font-size: calc(var(--tile-size) * 0.8);
+  line-height: 1;
+  color: var(--white);
+  /* --halo is animated by haloPulse; dimmed pieces swap it for transparent */
+  text-shadow: 0 0 40px var(--halo, var(--grey-600));
+  transition: color 0.15s ease-out, text-shadow 0.15s ease-out;
+  user-select: none;
 }
 
-#start-over,
-#new-game-btn,
-#rules-toggle,
-#settings-toggle {
-  width: 8vh;
-  height: 8vh;
-  background: transparent;
-  color: var(--grey-800);
-  border: none;
-  cursor: pointer;
-  transition: transform 0.15s ease, color 0.15s ease;
+.piece.rook {
+  font-size: calc(var(--tile-size) * 0.76);
 }
 
-#start-over:active,
-#new-game-btn:active,
-#rules-toggle:active,
-#settings-toggle:active {
+/* Your piece (king or queen, see Settings): teal, with a teal glow */
+.piece.player {
   color: var(--teal);
-  transform: scale(0.9);
+  text-shadow: 0 0 40px var(--halo, rgba(29, 233, 182, 0.6));
 }
 
-#start-over,
-#new-game-btn {
-  font-size: 6vh;
-}
-#rules-toggle {
-  font-family: "Georgia", serif;
-  font-style: italic;
-  font-size: 5vh;
-}
-#settings-toggle {
-  font-size: 5vh;
+/* Your piece standing in the goal (the winning move): dark on teal */
+.square.goal .piece.player {
+  color: var(--grey-900);
+  text-shadow: none;
+  animation: none;
 }
 
-/* --- Settings Switch --- */
-.settings-list {
-  margin: 3vh 0;
+/* Slow breathing halo. Only on when --halo is a registered (animatable) property; see game.js. */
+body.halo-pulse .piece {
+  animation: haloPulse 3s ease-in-out infinite alternate;
+}
+
+@keyframes haloPulse {
+  from {
+    --halo: rgba(117, 117, 117, 0.35);
+  }
+  to {
+    --halo: rgba(117, 117, 117, 1);
+  }
+}
+
+/* Your piece breathes in teal (not once it's in the goal) */
+body.halo-pulse .square:not(.goal) .piece.player {
+  animation-name: haloPulseTeal;
+}
+
+@keyframes haloPulseTeal {
+  from {
+    --halo: rgba(29, 233, 182, 0.25);
+  }
+  to {
+    --halo: rgba(29, 233, 182, 0.75);
+  }
+}
+
+/* Hints: pieces that can't move fade slowly, and snap back on the next move */
+.piece.hint-dim {
+  color: var(--grey-700);
+  text-shadow: 0 0 40px transparent;
+  transition: color 3.5s ease-in, text-shadow 3.5s ease-in;
+}
+
+/* 0s hints: a short fade, since the dim follows every move */
+body[data-hints="always"] .piece.hint-dim {
+  transition: color 0.4s ease-out, text-shadow 0.4s ease-out;
+}
+
+/* "king" / "queen" in How to play */
+/* Your piece's name and "exit" in text (How to play, tutorial cards) */
+.king-text {
+  color: var(--teal);
+}
+
+/* =========================
+   Menu sheet (slides up from the bottom)
+   ========================= */
+#menu-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.sheet {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 480px;
+  box-sizing: border-box;
+  padding: 10px 8px calc(env(safe-area-inset-bottom, 0px) + 24px);
+  background: var(--grey-900);
+  border-radius: 24px 24px 0 0;
+  animation: sheetUp 0.22s ease-out;
+}
+
+@keyframes sheetUp {
+  from {
+    transform: translate(-50%, 100%);
+  }
+  to {
+    transform: translate(-50%, 0);
+  }
+}
+
+.sheet-grip {
+  width: 40px;
+  height: 4px;
+  margin: 0 auto 8px;
+  border-radius: 2px;
+  background: var(--grey-800);
+}
+
+/* The menu's heading: which puzzle you're on (clear of the close button) */
+.sheet-title {
+  padding: 8px 64px 4px 20px;
+  font-size: 15px;
+  color: var(--grey-500);
+}
+
+.sheet-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 16px 20px;
+  font-size: 19px;
+  color: var(--white);
   text-align: left;
 }
+
+.sheet-row svg {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  color: var(--teal);
+}
+
+.sheet-row.quiet svg {
+  color: var(--grey-600);
+}
+
+.sheet-row:active {
+  background: var(--grey-850);
+}
+
+.sheet-divider {
+  height: 1px;
+  margin: 4px 20px;
+  background: var(--grey-800);
+}
+
+/* Close X: top right of the menu sheet and of modal cards */
+.sheet-close,
+.modal-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--grey-600);
+}
+
+.sheet-close svg,
+.modal-close svg {
+  width: 20px;
+  height: 20px;
+}
+
+.sheet-close:active,
+.modal-close:active {
+  color: var(--white);
+  background: var(--grey-800);
+}
+
+/* =========================
+   Overlays (cards over a dimmed screen)
+   ========================= */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 16px;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.85);
+}
+
+.overlay-content {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 340px;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 24px;
+  border: 1px solid var(--grey-700);
+  border-radius: 16px;
+  background: var(--grey-900);
+  color: var(--white);
+  text-align: center;
+}
+
+.overlay-text {
+  font-size: 16px;
+  line-height: 1.6;
+  text-align: left;
+}
+
+/* Main action button */
+.btn {
+  margin: 16px 4px 0;
+  padding: 12px 28px;
+  border-radius: 10px;
+  font-size: 18px;
+  font-weight: bold;
+  background: var(--teal);
+  color: var(--black);
+}
+
+.btn.secondary {
+  background: var(--grey-800);
+  color: var(--white);
+}
+
+/* Text button with an icon, styled like a menu row (win screen "All puzzles") */
+.icon-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  min-height: 44px;
+  margin: 16px auto 0;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-size: 18px;
+  color: var(--white);
+}
+
+.icon-link svg {
+  width: 21px;
+  height: 21px;
+  stroke: var(--teal);
+}
+
+.icon-link:active {
+  background: var(--grey-800);
+}
+
+/* =========================
+   Settings
+   ========================= */
+.settings-list {
+  margin: 16px 0 8px;
+  text-align: left;
+}
+
 .setting-item {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 2.5vh;
+  gap: 24px;
+  margin-top: 16px;
+  font-size: 18px;
 }
+
+.setting-item.stack {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
 .setting-description {
-  font-size: 1.8vh;
+  margin: 6px 0 0;
+  font-size: 14px;
   color: var(--grey-600);
-  margin-top: 0.5vh;
 }
+
+/* On/off switch */
 .switch {
   position: relative;
-  width: 6vh;
-  height: 3.4vh;
+  flex: none;
+  width: 50px;
+  height: 28px;
 }
+
 .switch input {
-  opacity: 0;
   width: 0;
   height: 0;
+  opacity: 0;
 }
+
 .slider {
   position: absolute;
-  cursor: pointer;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background-color: var(--grey-800);
+  inset: 0;
+  border-radius: 14px;
+  background: var(--grey-800);
   transition: 0.4s;
-  border-radius: 3.4vh;
-}
-.slider:before {
-  position: absolute;
-  content: "";
-  height: 2.6vh;
-  width: 2.6vh;
-  left: 0.4vh;
-  bottom: 0.4vh;
-  background-color: white;
-  transition: 0.4s;
-  border-radius: 50%;
-}
-input:checked + .slider {
-  background-color: var(--teal);
-}
-input:checked + .slider:before {
-  transform: translateX(2.6vh);
 }
 
-/* --- Overlays --- */
-.overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
-  background: rgba(0, 0, 0, 0.85);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  z-index: 150;
+.slider::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  bottom: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--white);
+  transition: 0.4s;
 }
-.overlay-content {
+
+input:checked + .slider {
+  background: var(--teal);
+}
+
+input:checked + .slider::before {
+  transform: translateX(22px);
+}
+
+/* Choice buttons (Play as, hint timing): grey tiles, the chosen one teal with a teal ring */
+.choices {
+  display: flex;
+  gap: 6px;
+}
+
+.choices button {
+  min-width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  background: var(--grey-800);
+  color: var(--grey-600);
+}
+
+.choices button[aria-pressed="true"] {
+  color: var(--teal);
+  background: var(--grey-850);
+  box-shadow: inset 0 0 0 2px var(--teal);
+}
+
+/* Piece glyphs */
+.piece-toggle button {
+  font-family: Arial, sans-serif;
+  font-size: 34px;
+  line-height: 1;
+}
+
+/* A full-width row of equal text choices under its setting */
+.choices.wide {
+  margin-top: 12px;
+}
+
+.choices.wide button {
+  flex: 1;
+  height: 40px;
+  font-size: 15px;
+}
+
+/* Hints switched off: the timing choices fade and can't be picked */
+.choices.off {
+  opacity: 0.35;
+}
+
+/* Menu position picker: a mini phone screen with a dot in each corner */
+.pos-picker {
   position: relative;
-  background: var(--grey-900);
-  padding: 4vh;
-  border-radius: 2vh;
-  border: 0.1vh solid var(--grey-700);
-  text-align: center;
-  max-width: 80vw;
+  align-self: center;
+  width: 112px;
+  height: 192px;
+  margin-top: 12px;
+  border: 1px solid var(--grey-700);
+  border-radius: 16px;
+}
+
+.pos-dot {
+  position: absolute;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--grey-800);
+  transform: translate(-50%, -50%);
+}
+
+.pos-dot.on {
+  background: var(--teal);
+}
+
+.pos-dot[data-pos^="t"] {
+  top: 14%;
+}
+.pos-dot[data-pos^="b"] {
+  top: 86%;
+}
+.pos-dot[data-pos$="l"] {
+  left: 24%;
+}
+.pos-dot[data-pos$="r"] {
+  left: 76%;
+}
+
+/* On short screens the picker squares up to save height */
+@media (max-height: 740px) {
+  .pos-picker {
+    width: 112px;
+    height: 112px;
+  }
+  .pos-dot[data-pos^="t"] {
+    top: 22%;
+  }
+  .pos-dot[data-pos^="b"] {
+    top: 78%;
+  }
+}
+
+/* Room under Settings' Save button so it doesn't sit on the card's edge */
+.settings-save {
+  margin-bottom: 8px;
+}
+
+/* =========================
+   Win screen
+   ========================= */
+#overlay-message {
+  margin: 0;
+  font-size: 21px;
+  font-weight: bold;
+}
+
+.result-note {
+  margin: 8px 0 0;
+  font-size: 15px;
+  color: var(--grey-500);
+}
+
+/* Trophy metals for anything marked with data-trophy (trophy, meter gain, puzzle tiles) */
+[data-trophy="gold"] {
+  --metal: var(--amber-200);
+}
+[data-trophy="silver"] {
+  --metal: var(--blue-grey-200);
+}
+[data-trophy="bronze"] {
+  --metal: var(--brown-300);
+}
+
+.trophy {
+  margin-top: 20px;
+  color: var(--metal, var(--grey-600));
+}
+
+.trophy svg {
+  width: 72px;
+  height: 72px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--metal, var(--grey-600)) 45%, transparent));
+}
+
+.trophy .cup {
+  fill: color-mix(in srgb, var(--metal, var(--grey-600)) 18%, transparent);
+}
+
+/* "+30 points", in the trophy's metal */
+.trophy-line {
+  margin-top: 6px;
+  font-size: 16px;
+  letter-spacing: 0.04em;
+}
+
+.trophy-line:empty {
+  display: none;
+}
+
+/* Points meter (win screen and puzzle grid): fills from the last chapter gate to the next */
+.meter {
+  width: 100%;
+  margin-top: 16px;
+}
+
+.meter-track {
+  position: relative;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--grey-800);
+}
+
+.meter-fill,
+.meter-gain {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+}
+
+.meter-fill {
+  background: var(--grey-700);
+}
+
+.meter-gain {
+  background: var(--metal, var(--grey-700));
+  transition: width 0.9s ease-out 0.2s;
+}
+
+.meter-caption {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--grey-600);
+}
+
+.meter-total {
   color: var(--white);
 }
-.hidden {
-  display: none !important;
+
+.meter-next,
+.chapter-detail {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
-button {
-  margin: 2vh 1vw 0 1vw;
-  padding: 1.5vh 4vw;
-  font-size: 2.2vh;
-  font-weight: bold;
-  background: var(--teal);
-  border: none;
-  border-radius: 1vh;
-  color: var(--black);
+.meter-next svg,
+.chapter-detail svg {
+  width: 13px;
+  height: 13px;
 }
-.overlay-text {
+
+/* =========================
+   Chapter unlocked (a modal over the win screen): a gold open padlock with rays, popping in
+   ========================= */
+.chapter-icon {
+  width: 96px;
+  height: 96px;
+  fill: none;
+  stroke: var(--amber-200);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 12px color-mix(in srgb, var(--amber-200) 45%, transparent));
+  animation: chapterPop 0.5s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+
+.chapter-icon .rays {
+  stroke: color-mix(in srgb, var(--amber-200) 70%, transparent);
+  transform-origin: 24px 31px;
+  animation: raysIn 0.6s ease-out 0.25s both;
+}
+
+@keyframes chapterPop {
+  from {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes raysIn {
+  from {
+    transform: scale(0.7);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+#chapter-title {
+  margin: 12px 0 0;
+  font-size: 24px;
+}
+
+.chapter-sub {
+  margin: 8px 0;
+  font-size: 18px;
+  line-height: 1.4;
+}
+
+/* Keep "up to 90 points each!" together when the line wraps */
+#chapter-points {
+  white-space: nowrap;
+}
+
+/* =========================
+   Tutorial intro card: the piece being taught and one line about it
+   ========================= */
+.intro-piece {
+  font-family: Arial, sans-serif;
+  font-size: 72px;
+  line-height: 1;
+  color: var(--white);
+  text-shadow: 0 0 32px var(--grey-600);
+}
+
+.intro-piece.king {
+  color: var(--teal);
+}
+
+#intro-text {
+  margin: 16px 0 4px;
+  font-size: 18px;
+  line-height: 1.45;
+}
+
+/* =========================
+   Puzzle select
+   ========================= */
+.puzzles-panel {
+  display: flex;
+  flex-direction: column;
+  max-width: 460px;
+  height: 100%;
+  max-height: 760px;
+  padding: 20px 20px 0;
+  overflow: hidden;
   text-align: left;
-  font-size: 2vh;
-  line-height: 1.6;
+}
+
+.puzzles-header {
+  flex: none;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+
+.puzzles-header h2 {
+  margin: 0;
+  font-size: 21px;
+}
+
+#grid-meter {
+  flex: none;
+  margin-top: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--grey-800);
+}
+
+.puzzles-scroll {
+  flex: 1;
+  min-height: 0;
+  padding-bottom: 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.chapter-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin: 20px 0 10px;
+  font-size: 13px;
+  color: var(--grey-600);
+}
+
+.chapter-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.puzzle-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  aspect-ratio: 1;
+  min-height: 44px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--black);
+}
+
+.puzzle-tile .num {
+  font-size: 19px;
+  line-height: 1;
+  color: var(--white);
+}
+
+.puzzle-tile svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: var(--metal, var(--grey-600));
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.puzzle-tile .cup {
+  fill: color-mix(in srgb, var(--metal, var(--grey-600)) 25%, transparent);
+}
+
+/* The puzzle you're on: teal ring and number, like the chosen buttons in Settings */
+.puzzle-tile.current {
+  background: var(--grey-850);
+  box-shadow: inset 0 0 0 2px var(--teal);
+}
+
+.puzzle-tile.current .num {
+  color: var(--teal);
+}
+
+.puzzle-tile:not(.locked):active {
+  background: var(--grey-700);
+}
+
+.puzzle-tile.locked {
+  cursor: default;
+}
+
+.puzzle-tile.locked .num {
+  color: var(--grey-800);
+}
+
+/* =========================
+   Reduced motion
+   ========================= */
+@media (prefers-reduced-motion: reduce) {
+  .square.wave,
+  .square.goal,
+  .splash-piece,
+  .splash-title,
+  body.halo-pulse .piece,
+  .sheet,
+  .chapter-icon,
+  .chapter-icon .rays {
+    animation: none;
+  }
+  .square,
+  .piece.hint-dim,
+  #move-count,
+  .meter-gain {
+    transition: none;
+  }
 }

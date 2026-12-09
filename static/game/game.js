@@ -1,3 +1,6 @@
+/* =========================
+   Piece glyphs
+   ========================= */
 const pieceSymbols = {
   king: "♔",
   queen: "♕",
@@ -6,202 +9,701 @@ const pieceSymbols = {
   knight: "♘",
 };
 
-const settingsOverlay = document.getElementById("settings-overlay");
-const tutorialModeCheck = document.getElementById("tutorial-mode-check");
-const finishOverlay = document.getElementById("finish-overlay");
+const pieceNames = {
+  king: "King",
+  queen: "Queen",
+  rook: "Rook",
+  bishop: "Bishop",
+  knight: "Knight",
+};
+
+/* =========================
+   Elements & state
+   ========================= */
+const $ = (id) => document.getElementById(id);
+const finishOverlay = $("finish-overlay");
+const moveCountEl = $("move-count");
 
 let board = [];
-let initialBoard = [];
 let moveCount = 0;
+let won = false;
 
-// Persist Tutorial Mode settings
-let tutorialMode = localStorage.getItem("tutorialMode") === "true";
-tutorialModeCheck.checked = tutorialMode;
+// Best (fewest) moves per puzzle id. Trophies are derived from this when shown.
+// Temporary: moves to @capacitor/preferences with the rest of progress.
+let best = {};
+try {
+  best = JSON.parse(localStorage.getItem("best")) || {};
+} catch (e) {}
 
-function renderBoard() {
-  const [er, ec] = findEmpty();
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 2; c++) {
-      const piece = board[r][c];
-      const square = document.getElementById(`sq-${r}-${c}`);
-      square.textContent = piece ? pieceSymbols[piece] : "";
-      square.className = "square";
-      if (piece === "king") square.classList.add("king");
+// LEVELS holds the tutorial first, then the main puzzles. Each gets a display number
+// within its group: tutorial 1–8, puzzles 1–100.
+const FIRST_PUZZLE = LEVELS.findIndex((l) => !l.tutorial);
+LEVELS.forEach((l, i) => (l.num = l.tutorial ? i + 1 : i - FIRST_PUZZLE + 1));
 
-      if (tutorialMode && piece && !canMove(piece, r, c, er, ec)) {
-        square.classList.add("unmovable");
-      }
+// Chapters: the tutorial, then groups of 10 puzzles ("Chapter 1" to "Chapter 10")
+const CHAPTERS = [{ start: 0, end: FIRST_PUZZLE, name: "Tutorial" }];
+for (let s = FIRST_PUZZLE; s < LEVELS.length; s += 10) {
+  const end = Math.min(s + 10, LEVELS.length);
+  CHAPTERS.push({ start: s, end, name: `Chapter ${CHAPTERS.length}` });
+}
+CHAPTERS.forEach((ch, n) => {
+  for (let i = ch.start; i < ch.end; i++) LEVELS[i].chapter = n;
+});
+
+// Current puzzle, saved by id so adding puzzles never shifts it.
+// Temporary: moves to @capacitor/preferences with the rest of progress.
+const indexOfId = (id) => LEVELS.findIndex((l) => String(l.id) === String(id));
+// New players (nothing saved) start at the tutorial's first puzzle.
+let levelIndex = Math.max(0, indexOfId(localStorage.getItem("levelId")));
+
+/* Unlocking is by chapter. The tutorial is always open and earns no points (its trophies
+   are just for show); Chapter 1 opens once every tutorial puzzle is finished. Later chapters
+   open from one running points total: they're worth more, and each opens only with real
+   progress in the chapter just before it (Rules.chapterOpensAt). Every puzzle in an open
+   chapter can be played in any order. */
+const isDone = (i) => best[LEVELS[i].id] !== undefined;
+const levelPoints = (i) =>
+  LEVELS[i].tutorial ? 0 : Rules.pointsFor(best[LEVELS[i].id], LEVELS[i].par, LEVELS[i].chapter);
+const tutorialDone = () => LEVELS.every((l, i) => !l.tutorial || isDone(i));
+const chapterSize = (n) => CHAPTERS[n].end - CHAPTERS[n].start;
+
+function totalPoints() {
+  let total = 0;
+  for (let i = 0; i < LEVELS.length; i++) total += levelPoints(i);
+  return total;
+}
+
+// opensAt[n]: the running total that opens chapter n (n >= 2)
+const chapterMaxPoints = CHAPTERS.map((_, n) => chapterSize(n) * Rules.TROPHY_POINTS.gold * n);
+const opensAt = [];
+for (let n = 2; n < CHAPTERS.length; n++) opensAt[n] = Rules.chapterOpensAt(n, chapterMaxPoints);
+
+const isChapterOpen = (n) => n === 0 || (n === 1 ? tutorialDone() : totalPoints() >= opensAt[n]);
+const isUnlocked = (i) => isChapterOpen(LEVELS[i].chapter);
+
+// First unfinished puzzle that's open (or the first puzzle once everything's done)
+function firstOpenUnfinished() {
+  for (let i = 0; i < LEVELS.length; i++) {
+    if (isUnlocked(i) && !isDone(i)) return i;
+  }
+  return 0;
+}
+
+// Earlier versions let players skip ahead; don't start on a puzzle that's now locked
+if (!isUnlocked(levelIndex)) levelIndex = firstOpenUnfinished();
+
+// Persisted settings
+// Hints: on/off ("hintsOn") plus seconds of idle time before they show ("hintDelay": 0 = always)
+const HINT_DELAYS = [0, 15, 30, 60];
+let hintsOn = localStorage.getItem("hintsOn") !== "false";
+let hintDelay = parseInt(localStorage.getItem("hintDelay"), 10);
+const oldMode = localStorage.getItem("hintMode");
+if (oldMode !== null) {
+  // migrate from the single "Always / 15 / 30 / 60 / Never" setting
+  hintsOn = oldMode !== "never";
+  if (hintsOn) hintDelay = parseInt(oldMode, 10);
+  localStorage.removeItem("hintMode");
+}
+if (!HINT_DELAYS.includes(hintDelay)) hintDelay = 30;
+// Which piece you play: kings and queens move the same here (one step any way), so the
+// player can be either; the other one is drawn for the puzzle's white pieces.
+let playAs = localStorage.getItem("playAs") === "queen" ? "queen" : "king";
+const shownType = (type) =>
+  playAs === "queen" && (type === "king" || type === "queen")
+    ? type === "king" ? "queen" : "king"
+    : type;
+let menuPos = localStorage.getItem("menuPos");
+// The menu button sits in one of the four corners of the screen (middle-side spots from
+// the classic board move to the top on the same side)
+if (menuPos === "ml" || menuPos === "mr") menuPos = "t" + menuPos[1];
+if (!["tl", "tr", "bl", "br"].includes(menuPos)) menuPos = "tr";
+
+// Idle hint state
+let hintActive = false;
+let hintTimer = null;
+let waveTimer = null;
+
+// Square elements, rebuilt when the board's shape changes (8 x 2 classic, 7 x 3 wide). Each
+// holds one persistent .piece span so CSS transitions survive re-renders.
+let squares = [];
+let boardRows = 0;
+let boardCols = 0;
+let goalAt = null; // [r, c] of the goal square on wide boards, kept once the king stands in it
+
+function buildSquares(height, width) {
+  boardRows = height;
+  boardCols = width;
+  document.body.dataset.rows = height;
+  document.body.dataset.cols = width;
+  const el = $("board");
+  el.innerHTML = "";
+  squares = [];
+  for (let r = 0; r < boardRows; r++) {
+    squares[r] = [];
+    for (let c = 0; c < width; c++) {
+      const sq = document.createElement("div");
+      sq.className = "square";
+      sq.innerHTML = '<span class="piece"></span>';
+      sq.addEventListener("click", () => onSquare(r, c));
+      sq.addEventListener("animationend", () => sq.classList.remove("wave"));
+      el.appendChild(sq);
+      squares[r][c] = { sq, piece: sq.firstChild };
     }
   }
+}
+
+/* =========================
+   Rendering
+   ========================= */
+function renderBoard() {
+  const [er, ec] = Rules.findEmpty(board);
+  for (let r = 0; r < boardRows; r++) {
+    for (let c = 0; c < boardCols; c++) {
+      const type = board[r][c];
+      const { sq, piece } = squares[r][c];
+      // Gaps are unplayable and drawn as blank space; the goal is the exit only the king enters
+      const gap = type === "gap";
+      const isGoal = !!goalAt && r === goalAt[0] && c === goalAt[1];
+      const isPiece = type && !gap && type !== "goal";
+      sq.className = gap ? "square gap" : isGoal ? "square goal" : type ? "square" : "square empty";
+      const shown = shownType(type);
+      sq.setAttribute(
+        "aria-label",
+        gap ? "" : isGoal && !isPiece ? "Goal" : type ? pieceNames[shown] : "Empty"
+      );
+      sq.toggleAttribute("aria-hidden", gap);
+      // The player's piece (stored as the king) is teal whichever piece it's drawn as
+      piece.className = isPiece ? `piece ${shown}${type === "king" ? " player" : ""}` : "piece";
+      piece.textContent = isPiece ? pieceSymbols[shown] : "";
+    }
+  }
+  syncHints(er, ec);
   checkWin();
 }
 
-tutorialModeCheck.addEventListener("change", (e) => {
-  tutorialMode = e.target.checked;
-  localStorage.setItem("tutorialMode", tutorialMode);
-  renderBoard();
+// Dim pieces that can't move, only while hintActive. The king never dims.
+function syncHints(er, ec) {
+  if (er === undefined) [er, ec] = Rules.findEmpty(board);
+  for (let r = 0; r < boardRows; r++) {
+    for (let c = 0; c < boardCols; c++) {
+      const type = board[r][c];
+      const dim =
+        hintActive &&
+        type &&
+        type !== "king" &&
+        type !== "gap" &&
+        type !== "goal" &&
+        !Rules.canMove(board, r, c, er, ec);
+      squares[r][c].piece.classList.toggle("hint-dim", !!dim);
+    }
+  }
+}
+
+function setMoveCount(n, flash) {
+  moveCount = n;
+  moveCountEl.textContent = n;
+  $("move-label").textContent = n === 1 ? "move" : "moves";
+  if (!flash) return;
+  moveCountEl.classList.add("flash");
+  clearTimeout(setMoveCount.t);
+  setMoveCount.t = setTimeout(
+    () => moveCountEl.classList.remove("flash"),
+    400
+  );
+}
+
+function kingPos() {
+  return Rules.kingPos(board);
+}
+
+function kingRow() {
+  return kingPos()[0];
+}
+
+/* One-shot wave of light that travels up from the king's row */
+function playWave() {
+  const kr = kingRow();
+  for (let r = kr; r >= 0; r--) {
+    for (let c = 0; c < boardCols; c++) {
+      const sq = squares[r][c].sq;
+      sq.classList.remove("wave");
+      void sq.offsetWidth; // restart the animation
+      sq.style.animationDelay = `${(kr - r) * 0.12}s`;
+      sq.classList.add("wave");
+    }
+  }
+}
+
+function stopWave() {
+  clearInterval(waveTimer);
+  squares.forEach((row) =>
+    row.forEach(({ sq }) => sq.classList.remove("wave"))
+  );
+}
+
+
+/* =========================
+   Idle hints
+   ========================= */
+function resetIdle() {
+  clearTimeout(hintTimer);
+  stopWave();
+  const always = hintsOn && hintDelay === 0;
+  if (hintActive && !always) {
+    hintActive = false;
+    syncHints();
+  }
+  if (hintsOn && !won) {
+    if (always) {
+      hintActive = true; // dim right away and keep it on; no wave in this mode
+      syncHints();
+      return;
+    }
+    hintTimer = setTimeout(() => {
+      hintActive = true;
+      syncHints();
+      playWave();
+      waveTimer = setInterval(playWave, 9000);
+    }, hintDelay * 1000);
+  }
+}
+
+document.addEventListener("pointerdown", resetIdle);
+
+/* =========================
+   Modals & menu
+   ========================= */
+const toggleModal = (id, show) => $(id).classList.toggle("hidden", !show);
+
+$("menu-btn").addEventListener("click", () => toggleModal("menu-sheet", true));
+$("menu-close").addEventListener("click", () => toggleModal("menu-sheet", false));
+
+// Tap the dimmed area outside the sheet to close
+$("menu-sheet").addEventListener("click", (e) => {
+  if (e.target === $("menu-sheet")) toggleModal("menu-sheet", false);
 });
 
-// Modal Logic
-const toggleModal = (id, show) =>
-  document.getElementById(id).classList.toggle("hidden", !show);
-
-document
-  .getElementById("settings-toggle")
-  .addEventListener("click", () => toggleModal("settings-overlay", true));
-
-document
-  .getElementById("settings-done-btn")
-  .addEventListener("click", () => toggleModal("settings-overlay", false));
-
-document
-  .getElementById("rules-toggle")
-  .addEventListener("click", () => toggleModal("rules-overlay", true));
-
-document
-  .getElementById("rules-got-it-btn")
-  .addEventListener("click", () => toggleModal("rules-overlay", false));
-
-// Game Logic
-function setupBoard() {
-  const piecesPool = [
-    ...Array(2).fill("queen"),
-    ...Array(4).fill("rook"),
-    ...Array(4).fill("bishop"),
-    ...Array(4).fill("knight"),
-  ];
-  let newBoard, isUnsolvable;
-  do {
-    const pieces = [...piecesPool].sort(() => Math.random() - 0.5);
-    newBoard = Array.from({ length: 8 }, () => Array(2).fill(null));
-    newBoard[7][0] = "king";
-    newBoard[7][1] = null;
-    let idx = 0;
-    for (let r = 0; r < 8; r++) {
-      for (let c = 0; c < 2; c++) {
-        if (r === 7) continue;
-        newBoard[r][c] = pieces[idx++];
-      }
-    }
-    const b = (r, c) => newBoard[r][c];
-    isUnsolvable =
-      (b(6, 0) === "knight" && b(6, 1) === "knight") ||
-      (b(6, 1) === "knight" && b(5, 0) === "bishop") ||
-      (b(6, 0) === "knight" && b(5, 1) === "bishop") ||
-      (b(6, 0) === "knight" && b(4, 1) === "knight" && b(3, 0) === "bishop") ||
-      (b(6, 1) === "knight" && b(4, 0) === "knight" && b(3, 1) === "bishop") ||
-      (b(6, 0) === "knight" &&
-        b(4, 1) === "knight" &&
-        b(2, 0) === "knight" &&
-        b(1, 1) === "bishop") ||
-      (b(6, 1) === "knight" &&
-        b(4, 0) === "knight" &&
-        b(2, 1) === "knight" &&
-        b(1, 0) === "bishop") ||
-      (b(6, 0) === "knight" &&
-        b(4, 1) === "knight" &&
-        b(2, 0) === "knight" &&
-        b(0, 1) === "knight") ||
-      (b(6, 1) === "knight" &&
-        b(4, 0) === "knight" &&
-        b(2, 1) === "knight" &&
-        b(0, 0) === "knight");
-  } while (isUnsolvable);
-  return newBoard;
+let pendingAction = null;
+function confirmThen(title, action) {
+  if (moveCount === 0 || won) return action();
+  $("confirm-title").textContent = title;
+  pendingAction = action;
+  toggleModal("confirm-overlay", true);
 }
 
-function initGame(isNewBoard = true) {
-  if (isNewBoard) {
-    board = setupBoard();
-    initialBoard = board.map((row) => [...row]);
-  } else {
-    board = initialBoard.map((row) => [...row]);
-  }
-  moveCount = 0;
+$("confirm-yes").addEventListener("click", () => {
+  toggleModal("confirm-overlay", false);
+  if (pendingAction) pendingAction();
+  pendingAction = null;
+});
+$("confirm-no").addEventListener("click", () => {
+  toggleModal("confirm-overlay", false);
+  pendingAction = null;
+});
+
+$("menu-restart").addEventListener("click", () => {
+  toggleModal("menu-sheet", false);
+  confirmThen("Restart this puzzle?", restartLevel);
+});
+$("menu-puzzles").addEventListener("click", () => {
+  toggleModal("menu-sheet", false);
+  openPuzzles();
+});
+$("menu-settings").addEventListener("click", () => {
+  toggleModal("menu-sheet", false);
+  toggleModal("settings-overlay", true);
+});
+$("menu-rules").addEventListener("click", () => {
+  toggleModal("menu-sheet", false);
+  toggleModal("rules-overlay", true);
+});
+
+$("settings-done-btn").addEventListener("click", () =>
+  toggleModal("settings-overlay", false)
+);
+$("rules-got-it-btn").addEventListener("click", () =>
+  toggleModal("rules-overlay", false)
+);
+
+/* =========================
+   Settings
+   ========================= */
+function applySettings() {
+  $("hints-check").checked = hintsOn;
+  $("hint-delays").classList.toggle("off", !hintsOn);
+  document.querySelectorAll("#hint-delays button").forEach((b) => {
+    b.setAttribute("aria-pressed", String(Number(b.dataset.delay) === hintDelay));
+    b.disabled = !hintsOn;
+  });
+  document.body.dataset.hints = hintsOn && hintDelay === 0 ? "always" : "idle";
+  document.body.dataset.menuPos = menuPos;
+  document.body.dataset.playAs = playAs;
+  document.querySelectorAll(".piece-toggle button").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.piece === playAs))
+  );
+  $("rules-piece").textContent = playAs;
+  document.querySelectorAll(".pos-dot").forEach((d) => {
+    d.classList.toggle("on", d.dataset.pos === menuPos);
+  });
+}
+
+document.querySelectorAll(".piece-toggle button").forEach((b) =>
+  b.addEventListener("click", () => {
+    playAs = b.dataset.piece;
+    localStorage.setItem("playAs", playAs);
+    applySettings();
+    if (board.length) renderBoard();
+  })
+);
+
+$("hints-check").addEventListener("change", (e) => {
+  hintsOn = e.target.checked;
+  localStorage.setItem("hintsOn", String(hintsOn));
+  applySettings();
+  resetIdle();
+});
+
+document.querySelectorAll("#hint-delays button").forEach((b) =>
+  b.addEventListener("click", () => {
+    hintDelay = Number(b.dataset.delay);
+    localStorage.setItem("hintDelay", String(hintDelay));
+    applySettings();
+    resetIdle();
+  })
+);
+
+document.querySelectorAll(".pos-dot").forEach((d) =>
+  d.addEventListener("click", () => {
+    menuPos = d.dataset.pos;
+    localStorage.setItem("menuPos", menuPos);
+    applySettings();
+  })
+);
+
+/* =========================
+   Game logic
+   ========================= */
+// showIntro: tutorial intro cards show when a puzzle is opened, not on restart
+function loadLevel(index, showIntro = true) {
+  if (index < 0 || index >= LEVELS.length || !isUnlocked(index)) return;
+  levelIndex = index;
+  localStorage.setItem("levelId", LEVELS[levelIndex].id);
+  board = Rules.parseBoard(LEVELS[levelIndex].board);
+  if (Rules.rows(board) !== boardRows || Rules.cols(board) !== boardCols)
+    buildSquares(Rules.rows(board), Rules.cols(board));
+  goalAt = Rules.goalPos(board);
+  $("menu-title").textContent = puzzleName(levelIndex);
+  won = false;
+  hintActive = false;
+  setMoveCount(0, false);
   finishOverlay.classList.add("hidden");
   renderBoard();
+  resetIdle();
+  playWave();
+  if (showIntro && LEVELS[levelIndex].intro) showIntroCard(LEVELS[levelIndex]);
 }
 
-function findEmpty() {
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 2; c++) {
-      if (!board[r][c]) return [r, c];
-    }
-  }
+const restartLevel = () => loadLevel(levelIndex, false);
+
+/* Next puzzle: the one after this, in order, even when replaying earlier puzzles. If that
+   one's locked (or this was the last), the next open puzzle you haven't finished (going on
+   through the chapters and round to puzzle 1, never back into the tutorial); failing that,
+   the next open one without gold; failing that, the puzzle grid */
+function nextIndex() {
+  const after = levelIndex + 1;
+  if (after < LEVELS.length && isUnlocked(after)) return after;
+  const order = [];
+  for (let i = levelIndex + 1; i < LEVELS.length; i++) order.push(i);
+  for (let i = FIRST_PUZZLE; i < levelIndex; i++) order.push(i);
+  return (
+    order.find((i) => isUnlocked(i) && !isDone(i)) ??
+    order.find((i) => isUnlocked(i) && levelPoints(i) < Rules.TROPHY_POINTS.gold)
+  );
 }
 
-function canMove(piece, r, c, er, ec) {
-  const dr = er - r,
-    dc = ec - c;
-  let valid = false;
-  switch (piece) {
-    case "king":
-      valid = Math.abs(dr) <= 1 && Math.abs(dc) <= 1;
-      break;
-    case "queen":
-      valid = dr === 0 || dc === 0 || Math.abs(dr) === Math.abs(dc);
-      break;
-    case "rook":
-      valid = dr === 0 || dc === 0;
-      break;
-    case "bishop":
-      valid = Math.abs(dr) === Math.abs(dc);
-      break;
-    case "knight":
-      valid =
-        (Math.abs(dr) === 2 && Math.abs(dc) === 1) ||
-        (Math.abs(dr) === 1 && Math.abs(dc) === 2);
-      break;
-  }
-  if (!valid) return false;
-  if (piece === "knight" || piece === "king") return true;
-  const rStep = dr === 0 ? 0 : dr > 0 ? 1 : -1,
-    cStep = dc === 0 ? 0 : dc > 0 ? 1 : -1;
-  let currR = r + rStep,
-    currC = c + cStep;
-  while (currR !== er || currC !== ec) {
-    if (board[currR][currC]) return false;
-    currR += rStep;
-    currC += cStep;
-  }
-  return true;
+function nextLevel() {
+  const next = nextIndex();
+  if (next === undefined) openPuzzles();
+  else loadLevel(next);
 }
+
+// A puzzle's full name: "Chapter 1, puzzle 3" or "Tutorial, puzzle 3"
+function puzzleName(i) {
+  const { chapter } = LEVELS[i];
+  return `${CHAPTERS[chapter].name}, puzzle ${i - CHAPTERS[chapter].start + 1}`;
+}
+
+/* Tutorial intro: the piece being taught and one line about how it moves */
+function showIntroCard(level) {
+  // The piece being taught: the first non-king piece, or the king on king-only boards
+  const taught =
+    Rules.parseBoard(level.board)
+      .flat()
+      .find((p) => p && p !== "king" && p !== "gap" && p !== "goal") || "king";
+  $("intro-piece").textContent = pieceSymbols[shownType(taught)];
+  $("intro-piece").classList.toggle("king", taught === "king");
+  // Playing as the queen swaps how kings and queens are drawn, so swap the words too
+  let text =
+    playAs === "queen"
+      ? level.intro.replace(/\b(k|K)ing|\b(q|Q)ueen/g, (w) =>
+          ({ k: "queen", K: "Queen", q: "king", Q: "King" })[w[0]])
+      : level.intro;
+  // "exit" in teal, and your piece's name on the cards about your piece (as in How to play)
+  const words = taught === "king" ? /\bexit\b|\b(king|queen)s?\b/gi : /\bexit\b/g;
+  text = text.replace(words, (w) => `<span class="king-text">${w}</span>`);
+  $("intro-text").innerHTML = text; // intros are the app's own text (levels.js)
+  toggleModal("intro-overlay", true);
+}
+
+$("intro-ok").addEventListener("click", () => toggleModal("intro-overlay", false));
+
+const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* Chapter opened: a celebration modal shown before the win screen, which follows once
+   it's closed (the X, Got it! or the backdrop) */
+function showChapterOpened(n) {
+  $("chapter-title").textContent = `${CHAPTERS[n].name} unlocked!`;
+  // Gold in this chapter: its trophy points times the chapter number
+  $("chapter-points").textContent = `up to ${Rules.TROPHY_POINTS.gold * n} points each!`;
+  toggleModal("chapter-overlay", true);
+}
+
+let afterChapter = null; // shows the win screen once the chapter modal is closed
+function closeChapterOpened() {
+  toggleModal("chapter-overlay", false);
+  const next = afterChapter;
+  afterChapter = null;
+  if (next) next();
+}
+
+$("chapter-close").addEventListener("click", closeChapterOpened);
+$("chapter-ok").addEventListener("click", closeChapterOpened);
+$("chapter-overlay").addEventListener("click", (e) => {
+  if (e.target === $("chapter-overlay")) closeChapterOpened();
+});
 
 function checkWin() {
-  if (board[0].includes("king")) {
-    document.getElementById(
-      "overlay-message"
-    ).textContent = `You escaped in ${moveCount} moves!`;
-    finishOverlay.classList.remove("hidden");
+  if (!won && Rules.isWon(board)) { // once per solve, even if the board is drawn again
+    won = true;
+    clearTimeout(hintTimer);
+    stopWave();
+    const level = LEVELS[levelIndex];
+    const fewest = level.par;
+    const trophy = Rules.trophyFor(moveCount, fewest);
+    const openBefore = CHAPTERS.map((_, n) => isChapterOpen(n));
+    const totalBefore = totalPoints();
+    const before = levelPoints(levelIndex);
+
+    if (!(best[level.id] <= moveCount)) {
+      best[level.id] = moveCount;
+      localStorage.setItem("best", JSON.stringify(best));
+    }
+    // Only an improvement on your best earns points, and only the difference
+    const gained = levelPoints(levelIndex) - before;
+
+    $("result-trophy").dataset.trophy = trophy;
+    $("result-trophy").setAttribute("aria-label", trophyName(trophy));
+    $("result-trophy-name").textContent = gained > 0 ? `+${gained} points` : "";
+    const opened = CHAPTERS.findIndex((_, n) => !openBefore[n] && isChapterOpen(n));
+    $("win-meter").classList.toggle("hidden", !!level.tutorial); // no points in the tutorial
+    $("result-moves").textContent = moveCount;
+    $("result-moves-label").textContent = moveCount === 1 ? "move" : "moves";
+    $("result-note").textContent =
+      moveCount <= fewest ? "That's the fewest possible." : `It can be done in ${fewest}.`;
+    // Gold is the top result, so there's nothing to replay for
+    $("try-again").classList.toggle("hidden", trophy === "gold");
+    const showFinish = () => {
+      renderMeter($("win-meter"), totalPoints(), totalBefore, trophy);
+      // With nothing left to play, All puzzles is enough
+      $("new-game").classList.toggle("hidden", nextIndex() === undefined);
+      finishOverlay.classList.remove("hidden");
+    };
+    // A new chapter gets its own moment first, then the win screen
+    if (opened > 0) {
+      afterChapter = showFinish;
+      showChapterOpened(opened);
+    } else showFinish();
   }
 }
 
-for (let r = 0; r < 8; r++) {
-  for (let c = 0; c < 2; c++) {
-    document.getElementById(`sq-${r}-${c}`).addEventListener("click", () => {
-      const piece = board[r][c],
-        [er, ec] = findEmpty();
-      if (piece && canMove(piece, r, c, er, ec)) {
-        board[er][ec] = piece;
-        board[r][c] = null;
-        moveCount++;
-        renderBoard();
+function onSquare(r, c) {
+  if (won) return;
+  const next = Rules.applyMove(board, r, c);
+  if (next) {
+    board = next;
+    hintActive = false;
+    setMoveCount(moveCount + 1, true);
+    renderBoard();
+    resetIdle();
+  }
+}
+
+/* =========================
+   Points meter: like an XP bar, it fills from the last chapter gate passed to the next one
+   ========================= */
+const LOCK_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+  '<rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>';
+
+function meterSegment(total) {
+  let from = 0;
+  for (let n = 2; n < CHAPTERS.length; n++) {
+    if (total < opensAt[n]) return { from, to: opensAt[n], next: n };
+    from = opensAt[n];
+  }
+  return { from, to: null, next: null }; // every chapter is open
+}
+
+// Fill a .meter for a total of `after`. Points gained since `before` slide in using the
+// trophy's tint; crossing a gate shows the new segment with the gain from its start.
+function renderMeter(el, after, before = after, trophy = "") {
+  const { from, to, next } = meterSegment(after);
+  const span = to === null ? 1 : to - from;
+  const base = to === null ? 1 : (Math.max(before, from) - from) / span;
+  const full = to === null ? 1 : (after - from) / span;
+  el.dataset.trophy = trophy;
+  el.querySelector(".meter-fill").style.width = `${base * 100}%`;
+  const gain = el.querySelector(".meter-gain");
+  gain.style.left = `${base * 100}%`;
+  gain.style.transition = "none";
+  gain.style.width = "0%";
+  void gain.offsetWidth; // restart the slide-in
+  gain.style.transition = "";
+  gain.style.width = `${(full - base) * 100}%`;
+  el.querySelector(".meter-total").textContent = after.toLocaleString("en-US");
+  // The win screen keeps it short (a lock and the target); the puzzle grid spells it out
+  const target = to === null ? "" : to.toLocaleString("en-US");
+  el.querySelector(".meter-next").innerHTML =
+    to === null
+      ? "All chapters open"
+      : el.id === "win-meter"
+      ? LOCK_SVG + target
+      : `Next chapter: ${target}`;
+  el.setAttribute(
+    "aria-label",
+    to === null
+      ? `${after} points, all chapters open`
+      : `${after} points, ${CHAPTERS[next].name} opens at ${to}`
+  );
+}
+
+/* =========================
+   Puzzle select: the tutorial, then chapters of 10, with the trophy on finished puzzles
+   ========================= */
+function trophyName(t) {
+  return t[0].toUpperCase() + t.slice(1);
+}
+
+// Same cup as the win screen, small, tinted by the tile's --metal
+const TROPHY_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+  '<path class="cup" d="M7 4h10v5a5 5 0 0 1-10 0V4z" />' +
+  '<path d="M7 6H4.5v1.5A3.5 3.5 0 0 0 8 11M17 6h2.5v1.5A3.5 3.5 0 0 1 16 11M12 14v3.5M8.5 20.5h7M9.5 17.5h5" />' +
+  "</svg>";
+
+function renderPuzzles() {
+  const list = $("puzzles-list");
+  list.innerHTML = "";
+  renderMeter($("grid-meter"), totalPoints());
+  CHAPTERS.forEach(({ start, end, name }, n) => {
+    if (end === start) return; // a build without a tutorial
+    // Header: name, plus a lock and the total that opens it for locked chapters
+    const title = document.createElement("div");
+    title.className = "chapter-title";
+    const label = document.createElement("span");
+    label.textContent = name;
+    const detail = document.createElement("span");
+    detail.className = "chapter-detail";
+    if (!isChapterOpen(n)) {
+      const need = n === 1 ? "Finish the tutorial" : opensAt[n].toLocaleString("en-US");
+      detail.innerHTML = LOCK_SVG + need;
+      detail.setAttribute("aria-label", n === 1 ? "Opens when you finish the tutorial" : `Opens at ${opensAt[n]} points`);
+    }
+    title.append(label, detail);
+    const grid = document.createElement("div");
+    grid.className = "chapter-grid";
+
+    for (let i = start; i < end; i++) {
+      const level = LEVELS[i];
+      const tile = document.createElement("button");
+      tile.className = "puzzle-tile";
+      const num = document.createElement("span");
+      num.className = "num";
+      num.textContent = level.num;
+      tile.appendChild(num);
+
+      let label = `${level.tutorial ? "Tutorial" : "Puzzle"} ${level.num}`;
+      if (!isUnlocked(i)) {
+        tile.classList.add("locked");
+        tile.disabled = true;
+        label += ", locked";
+      } else if (isDone(i)) {
+        const trophy = Rules.trophyFor(best[level.id], level.par);
+        tile.classList.add("done");
+        tile.dataset.trophy = trophy;
+        tile.insertAdjacentHTML("beforeend", TROPHY_SVG);
+        label += `, ${trophyName(trophy)}`;
       }
-    });
-  }
+      if (i === levelIndex) {
+        tile.classList.add("current");
+        tile.setAttribute("aria-current", "true");
+      }
+      tile.setAttribute("aria-label", label);
+      tile.addEventListener("click", () => pickPuzzle(i));
+      grid.appendChild(tile);
+    }
+    list.append(title, grid);
+  });
 }
 
-document
-  .getElementById("start-over")
-  .addEventListener("click", () => initGame(false));
-document
-  .getElementById("new-game-btn")
-  .addEventListener("click", () => initGame(true));
-document
-  .getElementById("try-again")
-  .addEventListener("click", () => initGame(false));
-document
-  .getElementById("new-game")
-  .addEventListener("click", () => initGame(true));
+function openPuzzles() {
+  renderPuzzles();
+  toggleModal("puzzles-overlay", true);
+  const current = $("puzzles-list").querySelector(".current");
+  if (current) current.scrollIntoView({ block: "center" });
+}
 
-initGame(true);
+function pickPuzzle(i) {
+  toggleModal("puzzles-overlay", false);
+  if (i === levelIndex && !won) return; // already playing it
+  confirmThen("Leave this puzzle?", () => loadLevel(i));
+}
+
+$("puzzles-close").addEventListener("click", () =>
+  toggleModal("puzzles-overlay", false)
+);
+$("win-puzzles").addEventListener("click", openPuzzles);
+
+$("try-again").addEventListener("click", restartLevel);
+$("new-game").addEventListener("click", nextLevel);
+
+// Piece halos pulse via an animated custom property, which needs registering.
+// Where that isn't supported, halos stay steady instead of flickering.
+try {
+  CSS.registerProperty({
+    name: "--halo",
+    syntax: "<color>",
+    inherits: true,
+    initialValue: "#757575",
+  });
+  document.body.classList.add("halo-pulse");
+} catch (e) {}
+
+applySettings();
+loadLevel(levelIndex);
+
+/* Loading screen: shows your piece (king or queen) in the exit, then fades into the game.
+   A tap skips it. */
+(function splash() {
+  const el = $("splash");
+  $("splash-piece").textContent = pieceSymbols[shownType("king")];
+  const hide = () => {
+    el.classList.add("gone");
+    setTimeout(() => el.remove(), 600);
+  };
+  const timer = setTimeout(hide, reduceMotion() ? 600 : 1600);
+  el.addEventListener("click", () => {
+    clearTimeout(timer);
+    hide();
+  });
+})();
