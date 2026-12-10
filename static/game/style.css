@@ -565,6 +565,11 @@ body[data-menu-pos="tr"] .sheet {
   color: var(--grey-600);
 }
 
+/* Not open yet (Skip puzzle and All puzzles during the tutorial) */
+.sheet-row:disabled {
+  opacity: 0.35;
+}
+
 .sheet-row:active {
   background: var(--grey-850);
 }

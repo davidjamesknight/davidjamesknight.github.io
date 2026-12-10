@@ -114,15 +114,15 @@ let playAs = localStorage.getItem("playAs") === "queen" ? "queen" : "king";
 // a queen there would look as if it could slide across the blank squares. Their blockers are
 // queens, which move exactly like kings, drawn as white kings.
 const kingsOnly = () => !!LEVELS[levelIndex]?.kingsOnly;
-// The Player icon setting opens once you reach the tutorial that introduces queens (the first
-// puzzle after the kings-only ones), and stays open
-let iconOpen = localStorage.getItem("iconOpen") === "true";
 const playing = () => (kingsOnly() ? "king" : playAs);
 const shownType = (type) => {
   if (type !== "king" && type !== "queen") return type;
   if (kingsOnly()) return "king";
   return playAs === "queen" ? (type === "king" ? "queen" : "king") : type;
 };
+// The Player icon setting opens once you reach the tutorial that introduces queens (the first
+// puzzle after the kings-only ones), and stays open
+let iconOpen = localStorage.getItem("iconOpen") === "true";
 // Suggest restarts: offer a restart on a replay once gold is out of reach (on by default)
 let reachWarn = localStorage.getItem("reachWarn") !== "false";
 let reachWarned = false; // shown already this try
@@ -302,7 +302,11 @@ document.addEventListener("pointerdown", resetIdle);
 const toggleModal = (id, show) => $(id).classList.toggle("hidden", !show);
 
 $("menu-btn").addEventListener("click", () => {
-  $("menu-skip").classList.toggle("hidden", skipIndex() === undefined); // nowhere to skip to
+  // Skipping and picking puzzles open once the tutorial is done (shown greyed out until then);
+  // after that, Skip is hidden when there's nowhere to skip to
+  const open = tutorialDone();
+  $("menu-skip").disabled = $("menu-puzzles").disabled = !open;
+  $("menu-skip").classList.toggle("hidden", open && skipIndex() === undefined);
   toggleModal("menu-sheet", true);
 });
 $("menu-close").addEventListener("click", () => toggleModal("menu-sheet", false));
