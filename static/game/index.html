@@ -81,19 +81,6 @@
       </div>
     </div>
 
-    <!-- On a puzzle you've solved: this attempt can no longer beat your trophy -->
-    <div id="reach-overlay" class="overlay hidden">
-      <div class="overlay-content">
-        <p class="reach-title" id="reach-title"></p>
-        <div id="reach-text"></div>
-        <div class="stacked-actions">
-          <button id="reach-restart" class="btn">Restart puzzle</button>
-          <button id="reach-keep" class="btn secondary">Keep playing</button>
-        </div>
-        <label class="dont-show"><input type="checkbox" id="reach-mute" /> Don't show this again</label>
-      </div>
-    </div>
-
     <div id="settings-overlay" class="overlay hidden">
       <div class="overlay-content">
         <h2>Settings</h2>
@@ -116,14 +103,14 @@
           </p>
 
           <div class="setting-item">
-            <label for="reach-check">Trophy reminders</label>
+            <label for="reach-check">Suggest restarts</label>
             <label class="switch">
               <input type="checkbox" id="reach-check" />
               <span class="slider"></span>
             </label>
           </div>
           <p class="setting-description">
-            On puzzles you've solved, says when a try can no longer beat your trophy.
+            When you replay a puzzle, asks if you want to restart once gold is out of reach.
           </p>
 
           <div class="setting-item">

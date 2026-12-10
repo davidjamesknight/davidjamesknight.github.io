@@ -1018,50 +1018,6 @@ input:checked + .slider::before {
   margin-top: 0.6em;
 }
 
-/* Trophy reminder */
-.reach-title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: bold;
-}
-
-#reach-text {
-  margin: 12px 0 4px;
-  font-size: 17px;
-  line-height: 1.45;
-}
-
-#reach-text p {
-  margin: 0;
-}
-
-#reach-text p + p {
-  margin-top: 0.6em;
-}
-
-.stacked-actions .btn {
-  display: block;
-  width: 100%;
-  margin: 12px 0 0;
-}
-
-.dont-show {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 8px;
-  margin-top: 16px;
-  font-size: 15px;
-  color: var(--grey-500);
-}
-
-.dont-show input {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--teal);
-}
-
 /* =========================
    Puzzle select
    ========================= */

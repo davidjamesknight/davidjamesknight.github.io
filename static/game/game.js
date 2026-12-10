@@ -123,7 +123,7 @@ const shownType = (type) => {
   if (kingsOnly()) return "king";
   return playAs === "queen" ? (type === "king" ? "queen" : "king") : type;
 };
-// Trophy reminders: say when this try can no longer beat your trophy (on unless turned off)
+// Suggest restarts: offer a restart on a replay once gold is out of reach (on by default)
 let reachWarn = localStorage.getItem("reachWarn") !== "false";
 let reachWarned = false; // shown already this try
 let menuPos = localStorage.getItem("menuPos");
@@ -550,8 +550,8 @@ $("intro-ok").addEventListener("click", () => {
 
 const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/* Chapter opened: a celebration modal shown before the win screen, which follows once
-   it's closed (the X, Got it! or the backdrop) */
+/* Chapter opened: a celebration modal shown after the win screen, when you tap Next puzzle;
+   the next puzzle follows once it's closed (the X, Got it! or the backdrop) */
 function showChapterOpened(n) {
   $("chapter-title").textContent = `${CHAPTERS[n].name} unlocked!`;
   // Gold in this chapter: its trophy points times the chapter number
@@ -559,7 +559,8 @@ function showChapterOpened(n) {
   toggleModal("chapter-overlay", true);
 }
 
-let afterChapter = null; // shows the win screen once the chapter modal is closed
+let afterChapter = null; // loads the next puzzle once the chapter modal is closed
+let chapterToAnnounce = 0; // a chapter your last win opened, announced at Next puzzle
 function closeChapterOpened() {
   toggleModal("chapter-overlay", false);
   const next = afterChapter;
@@ -609,11 +610,9 @@ function checkWin() {
       $("new-game").textContent = nextIndex() === undefined ? "All puzzles" : "Next puzzle";
       finishOverlay.classList.remove("hidden");
     };
-    // A new chapter gets its own moment first, then the win screen
-    if (opened > 0) {
-      afterChapter = showFinish;
-      showChapterOpened(opened);
-    } else showFinish();
+    // A new chapter gets its own moment after the win screen, when you go on
+    if (opened > 0) chapterToAnnounce = opened;
+    showFinish();
   }
 }
 
@@ -660,43 +659,19 @@ function onSquare(r, c) {
   }
 }
 
-/* On a puzzle you've solved without gold: once this try has used as many moves as the next
-   trophy up allows without escaping, it can't earn that trophy (unless you retrace), so say
-   so once and offer a restart */
+/* Suggest restarts: on a puzzle you've solved without gold, once this try has used as many
+   moves as gold allows without escaping, it can't earn gold (unless you retrace), so offer a
+   restart, once per try. Cancel keeps playing. */
 function checkReach() {
   const level = LEVELS[levelIndex];
   const prev = best[level.id];
   if (!reachWarn || reachWarned || won || level.tutorial || prev === undefined) return;
-  const had = Rules.trophyFor(prev, level.par);
-  if (had === "gold") return;
-  const want = had === "silver" ? "gold" : "silver";
-  const limit = Rules.trophyThresholds(level.par)[want];
-  if (history.length < limit) return;
+  if (Rules.trophyFor(prev, level.par) === "gold") return;
+  if (history.length < Rules.trophyThresholds(level.par).gold) return;
   reachWarned = true;
-  const cap = (w) => w[0].toUpperCase() + w.slice(1);
-  $("reach-title").textContent = `${cap(want)} is out of reach`;
-  $("reach-text").innerHTML =
-    `<p>Your best here is ${had}, ${prev} moves. ${cap(want)} needs ${limit} moves or fewer, ` +
-    `and you've used ${limit} without escaping.</p>` +
-    `<p>Retrace your moves, or restart to try for ${want}.</p>`;
-  $("reach-mute").checked = false;
-  toggleModal("reach-overlay", true);
+  confirmThen("Gold is out of reach. Restart this puzzle?", restartLevel);
 }
 
-function closeReach() {
-  toggleModal("reach-overlay", false);
-  if ($("reach-mute").checked) {
-    reachWarn = false;
-    localStorage.setItem("reachWarn", "false");
-    applySettings();
-  }
-}
-
-$("reach-keep").addEventListener("click", closeReach);
-$("reach-restart").addEventListener("click", () => {
-  closeReach();
-  confirmThen("Restart this puzzle?", restartLevel);
-});
 
 /* =========================
    Points meter: like an XP bar, it fills from the last chapter gate passed to the next one
@@ -834,7 +809,13 @@ $("puzzles-close").addEventListener("click", () =>
 );
 
 $("try-again").addEventListener("click", restartLevel);
-$("new-game").addEventListener("click", nextLevel);
+$("new-game").addEventListener("click", () => {
+  if (!chapterToAnnounce) return nextLevel();
+  finishOverlay.classList.add("hidden");
+  afterChapter = nextLevel;
+  showChapterOpened(chapterToAnnounce);
+  chapterToAnnounce = 0;
+});
 
 // Piece halos pulse via an animated custom property, which needs registering.
 // Where that isn't supported, halos stay steady instead of flickering.
