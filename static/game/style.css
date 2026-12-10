@@ -1,5 +1,5 @@
 /* =========================
-   Chescape styles
+   ExitQuest styles
 
    Sizes are fixed, in CSS pixels (iOS points), so pieces, text and buttons are the same
    physical size on every phone and only the empty space around the board changes. The app is
@@ -133,6 +133,18 @@ button {
   pointer-events: none;
 }
 
+/* Version, where the puzzle number sits during play: so you can tell a new upload has
+   arrived */
+.splash-version {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + var(--ink-edge) - 14px * 0.207);
+  font-size: 14px;
+  text-align: center;
+  color: var(--grey-600);
+}
+
 /* Same arched teal door as the exit on the board */
 .splash-door {
   display: flex;
@@ -156,12 +168,20 @@ button {
   animation: splashRise 0.7s cubic-bezier(0.2, 0.8, 0.3, 1) 0.15s both;
 }
 
+/* "ExitQuest": "Exit" teal like the exit and your piece, "Quest" white like the other pieces,
+   each with the same soft halo they have on the board */
 .splash-title {
   font-size: 32px;
   font-weight: 600;
   letter-spacing: 0.02em;
   color: var(--white);
+  text-shadow: 0 0 24px var(--grey-600);
   animation: splashFade 0.6s ease-out 0.45s both;
+}
+
+.splash-title .exit-word {
+  color: var(--teal);
+  text-shadow: 0 0 24px rgba(29, 233, 182, 0.6);
 }
 
 @keyframes splashRise {

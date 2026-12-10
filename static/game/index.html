@@ -6,14 +6,16 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-    <title>Chescape</title>
+    <title>ExitQuest</title>
     <link rel="stylesheet" href="style.css" />
   </head>
   <body data-menu-pos="tr">
     <!-- Loading screen: your piece in the exit, and the name; fades into the game -->
     <div id="splash" aria-hidden="true">
       <div class="splash-door"><span class="splash-piece" id="splash-piece">♔</span></div>
-      <div class="splash-title">Chescape</div>
+      <div class="splash-title"><span class="exit-word">Exit</span>Quest</div>
+      <!-- Which version this is (build/version.js, stamped by tools/stamp_version.sh) -->
+      <div class="splash-version" id="splash-version"></div>
     </div>
     <div id="main-layout">
       <aside class="side-column"></aside>
@@ -225,6 +227,7 @@
       </div>
     </div>
 
+    <script src="version.js"></script>
     <script src="rules.js"></script>
     <script src="levels.js"></script>
     <script src="game.js"></script>

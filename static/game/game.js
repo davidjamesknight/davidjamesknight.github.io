@@ -474,19 +474,20 @@ function nextIndex() {
   );
 }
 
-/* Skip puzzle: somewhere you still have something to win, never a gold. The next open
-   puzzle you haven't played (on from this one, then round from the start); failing that,
-   the earliest bronze; failing that, the earliest silver (outside the tutorial, which
-   earns no points). */
+/* Skip puzzle: somewhere you still have something to win, never a gold. Both steps go on
+   from this puzzle in number order, then round from the start:
+   1. the next open puzzle you haven't played;
+   2. failing that, the next puzzle you've solved without gold (outside the tutorial, which
+      earns no points). Easier puzzles come first, whether bronze or silver, so a stuck
+      player gets the likeliest win. */
 function skipIndex() {
   const others = [];
   for (let i = levelIndex + 1; i < LEVELS.length; i++) others.push(i);
   for (let i = 0; i < levelIndex; i++) others.push(i);
   const open = others.filter(isUnlocked);
-  const trophy = (i) => Rules.trophyFor(best[LEVELS[i].id], LEVELS[i].par);
-  const earliest = (t) =>
-    open.filter((i) => !LEVELS[i].tutorial && isDone(i) && trophy(i) === t).sort((a, b) => a - b)[0];
-  return open.find((i) => !isDone(i)) ?? earliest("bronze") ?? earliest("silver");
+  const notGold = (i) =>
+    !LEVELS[i].tutorial && isDone(i) && Rules.trophyFor(best[LEVELS[i].id], LEVELS[i].par) !== "gold";
+  return open.find((i) => !isDone(i)) ?? open.find(notGold);
 }
 
 function nextLevel() {
@@ -837,6 +838,7 @@ loadLevel(levelIndex);
 (function splash() {
   const el = $("splash");
   $("splash-piece").textContent = pieceSymbols[playAs];
+  $("splash-version").textContent = window.APP_VERSION || "";
   const hide = () => {
     if (el.classList.contains("gone")) return;
     el.classList.add("gone");
