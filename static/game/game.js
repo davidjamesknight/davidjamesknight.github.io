@@ -110,10 +110,19 @@ if (!HINT_DELAYS.includes(hintDelay)) hintDelay = 30;
 // Which piece you play: kings and queens move the same here (one step any way), so the
 // player can be either; the other one is drawn for the puzzle's white pieces.
 let playAs = localStorage.getItem("playAs") === "queen" ? "queen" : "king";
-const shownType = (type) =>
-  playAs === "queen" && (type === "king" || type === "queen")
-    ? type === "king" ? "queen" : "king"
-    : type;
+// The first tutorials (kingsOnly) draw only kings, your piece included, whatever the setting:
+// a queen there would look as if it could slide across the blank squares. Their blockers are
+// queens, which move exactly like kings, drawn as white kings.
+const kingsOnly = () => !!LEVELS[levelIndex]?.kingsOnly;
+// The Player icon setting opens once you reach the tutorial that introduces queens (the first
+// puzzle after the kings-only ones), and stays open
+let iconOpen = localStorage.getItem("iconOpen") === "true";
+const playing = () => (kingsOnly() ? "king" : playAs);
+const shownType = (type) => {
+  if (type !== "king" && type !== "queen") return type;
+  if (kingsOnly()) return "king";
+  return playAs === "queen" ? (type === "king" ? "queen" : "king") : type;
+};
 // Trophy reminders: say when this try can no longer beat your trophy (on unless turned off)
 let reachWarn = localStorage.getItem("reachWarn") !== "false";
 let reachWarned = false; // shown already this try
@@ -363,9 +372,14 @@ function applySettings() {
   document.body.dataset.hints = hintsOn && hintDelay === 0 ? "always" : "idle";
   document.body.dataset.menuPos = menuPos;
   document.body.dataset.playAs = playAs;
-  document.querySelectorAll(".piece-toggle button").forEach((b) =>
-    b.setAttribute("aria-pressed", String(b.dataset.piece === playAs))
-  );
+  document.querySelectorAll(".piece-toggle button").forEach((b) => {
+    b.setAttribute("aria-pressed", String(b.dataset.piece === playAs));
+    b.disabled = !iconOpen;
+  });
+  document.querySelector(".piece-toggle").classList.toggle("off", !iconOpen);
+  $("play-as-note").textContent = iconOpen
+    ? "This doesn't affect how your piece moves."
+    : "Available once the tutorial introduces queens.";
   $("rules-piece").textContent = playAs;
   document.querySelectorAll("#menu-side button").forEach((b) =>
     b.setAttribute("aria-pressed", String(b.dataset.pos === menuPos))
@@ -418,6 +432,11 @@ function loadLevel(index, showIntro = true) {
   if (index < 0 || index >= LEVELS.length || !isUnlocked(index)) return;
   levelIndex = index;
   localStorage.setItem("levelId", LEVELS[levelIndex].id);
+  if (!iconOpen && !LEVELS[levelIndex].kingsOnly) {
+    iconOpen = true;
+    localStorage.setItem("iconOpen", "true");
+    applySettings();
+  }
   board = Rules.parseBoard(LEVELS[levelIndex].board);
   if (Rules.rows(board) !== boardRows || Rules.cols(board) !== boardCols)
     buildSquares(Rules.rows(board), Rules.cols(board));
@@ -505,13 +524,18 @@ function showIntroCard(level) {
   else pic.textContent = pieceSymbols[shownType(taught)];
   // Playing as the queen swaps how kings and queens are drawn, so swap the words too
   let text =
-    playAs === "queen"
+    playing() === "queen"
       ? level.intro.replace(/\b(k|K)ing|\b(q|Q)ueen/g, (w) =>
           ({ k: "queen", K: "Queen", q: "king", Q: "King" })[w[0]])
       : level.intro;
-  // "exit" in teal, and your piece's name on the cards about your piece (as in How to play)
-  const words = taught === "king" ? /\bexit\b|\b(king|queen)s?\b/gi : /\bexit\b/g;
+  // "exit" in teal, and your piece's name on the cards about your piece (as in How to play).
+  // Only your piece's: in "Kings and queens", the other is a white piece on the board.
+  const words = taught === "king" ? new RegExp(`\\bexit\\b|\\b${playing()}s?\\b`, "gi") : /\bexit\b/g;
   text = text.replace(words, (w) => `<span class="king-text">${w}</span>`);
+  // Filled in: the puzzle's fewest moves, and which side the counter is on (opposite the menu)
+  text = text
+    .replace(/\{par\}/g, level.par)
+    .replace(/\{counterSide\}/g, menuPos.endsWith("l") ? "right" : "left");
   // [Menu items and buttons] in teal too, as controls
   text = text.replace(/\[([^\]]+)\]/g, '<span class="control-text">$1</span>');
   // A blank line starts a new paragraph. Intros are the app's own text (levels.js).
@@ -831,7 +855,7 @@ loadLevel(levelIndex);
    A tap skips it. */
 (function splash() {
   const el = $("splash");
-  $("splash-piece").textContent = pieceSymbols[shownType("king")];
+  $("splash-piece").textContent = pieceSymbols[playAs];
   const hide = () => {
     if (el.classList.contains("gone")) return;
     el.classList.add("gone");

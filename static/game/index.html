@@ -133,9 +133,8 @@
               <button data-piece="queen" aria-label="Queen" aria-pressed="false">♕</button>
             </div>
           </div>
-          <p class="setting-description">
-            This doesn't affect how your piece moves.
-          </p>
+          <!-- Filled in by game.js: locked until the tutorial introduces queens -->
+          <p class="setting-description" id="play-as-note"></p>
 
           <div class="setting-item">
             <span id="menu-side-label">Menu button</span>
@@ -223,8 +222,9 @@
           </ul>
           <strong>Movement</strong>
           <ul>
-            <li>Tap a piece to move it into the empty space.</li>
+            <li>Tap a piece to move it into an empty square.</li>
             <li>Pieces move as in chess, but can't capture, and there's no check.</li>
+            <li>Kings and queens both move one square in any direction.</li>
             <li>Retrace your moves in reverse to take them back.</li>
           </ul>
           <strong>Stuck?</strong>
