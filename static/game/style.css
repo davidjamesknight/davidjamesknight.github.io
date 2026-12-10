@@ -24,8 +24,19 @@
   --blue-grey-200: #b0bec5;
   --brown-300: #a1887f;
 
-  --menu-size: 44px;
+  --menu-size: 44px; /* tap area of the menu button and the counter's width */
   --edge: 16px; /* distance of the counter and menu button from the screen's edges */
+  /* The counter as you see it: from the top of the move count's digits to the baseline of
+     "moves" under them (system font metrics: digits start 0.171em into the 40px line;
+     "moves" sits 4px below it, its baseline 0.993em into its line). The menu button is
+     drawn to exactly that height and position, and the puzzle number's baseline is the same
+     distance from the bottom of the screen as the digits are from the top. */
+  --count-font: 40px;
+  --digit-top: calc(var(--count-font) * 0.171);
+  --counter-h: calc(var(--count-font) + 4px + 14px * 0.993 - var(--digit-top));
+  --ink-edge: calc(var(--edge) + var(--digit-top));
+  /* Room kept above and below the board for the counter and the puzzle number */
+  --band: 44px;
 }
 
 /* Board size follows its shape (set from game.js): 7 x 3 wide, 8 x 2 classic. Squares are
@@ -35,7 +46,13 @@ body {
   --rows: 7;
   --cols: 3;
   --gap: 4px;
-  --tile-size: min(80px, calc((100dvh - 24px - (var(--rows) - 1) * var(--gap)) / var(--rows)));
+  --tile-size: min(
+    80px,
+    calc(
+      (100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 2 * var(--band) -
+          (var(--rows) - 1) * var(--gap)) / var(--rows)
+    )
+  );
   --board-w: calc(var(--cols) * var(--tile-size) + (var(--cols) - 1) * var(--gap));
   --board-h: calc(var(--rows) * var(--tile-size) + (var(--rows) - 1) * var(--gap));
 }
@@ -125,15 +142,17 @@ button {
   height: 88px;
   overflow: hidden;
   border-radius: 44px 44px 3px 3px;
-  background: radial-gradient(closest-side, var(--teal) 45%, var(--teal-A700) 130%);
-  box-shadow: inset 0 0 0 3px rgba(0, 77, 64, 0.55), inset 0 0 20px 2px rgba(0, 77, 64, 0.5);
+  /* the same doorway as the exit */
+  background: var(--black);
+  box-shadow: inset 0 0 0 3px var(--teal), 0 0 8px rgba(29, 233, 182, 0.45);
 }
 
 .splash-piece {
   font-family: Arial, sans-serif;
   font-size: 66px;
   line-height: 1;
-  color: var(--grey-900);
+  color: var(--teal);
+  text-shadow: 0 0 40px rgba(29, 233, 182, 0.6);
   animation: splashRise 0.7s cubic-bezier(0.2, 0.8, 0.3, 1) 0.15s both;
 }
 
@@ -185,10 +204,15 @@ body[data-menu-pos="tl"] #counter {
 
 /* The counter, its label and the menu bars share one grey */
 #move-count {
-  font-size: 40px;
+  font-size: var(--count-font);
   line-height: 1;
   color: var(--grey-600);
   transition: color 1.2s ease-out, text-shadow 1.2s ease-out;
+}
+
+/* "/12": the fewest moves it can be done in, smaller beside your count */
+#move-count .fewest {
+  font-size: 22px;
 }
 
 #move-count.flash {
@@ -204,18 +228,19 @@ body[data-menu-pos="tl"] #counter {
 }
 
 /* =========================
-   Menu button: one of the screen's four corners (body[data-menu-pos])
+   Menu button: top left or top right corner (body[data-menu-pos])
    ========================= */
+/* Drawn as tall as the counter beside it (digits to "moves") and level with it */
 #menu-btn {
   position: fixed;
   z-index: 100;
-  top: calc(env(safe-area-inset-top, 0px) + var(--edge));
+  top: calc(env(safe-area-inset-top, 0px) + var(--ink-edge));
   right: calc(env(safe-area-inset-right, 0px) + var(--edge));
   display: flex;
   align-items: center;
   justify-content: center;
-  width: var(--menu-size);
-  height: var(--menu-size);
+  width: var(--counter-h);
+  height: var(--counter-h);
   border-radius: 10px;
   background: var(--grey-900);
   color: var(--grey-600);
@@ -237,9 +262,20 @@ body[data-menu-pos$="l"] #menu-btn {
   left: calc(env(safe-area-inset-left, 0px) + var(--edge));
 }
 
-body[data-menu-pos^="b"] #menu-btn {
-  top: auto;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + var(--edge));
+/* Which puzzle you're on: centered at the bottom, in the same type as "moves", its baseline
+   as far from the bottom edge as the counter's digits are from the top (a 14px line's
+   baseline sits 0.207em above the line's bottom) */
+#puzzle-number {
+  position: fixed;
+  z-index: 50;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + var(--ink-edge) - 14px * 0.207);
+  transform: translateX(-50%);
+  font-size: 14px;
+  white-space: nowrap;
+  color: var(--grey-600);
+  pointer-events: none;
+  user-select: none;
 }
 
 /* Line icons share one style */
@@ -247,7 +283,6 @@ body[data-menu-pos^="b"] #menu-btn {
 .sheet-row svg,
 .sheet-close svg,
 .modal-close svg,
-.icon-link svg,
 .meter-next svg,
 .chapter-detail svg {
   fill: none;
@@ -296,23 +331,25 @@ body[data-menu-pos^="b"] #menu-btn {
   visibility: hidden;
 }
 
-/* The exit: a teal door (your piece and the exit only) with an arched top, a darker frame and
-   an inner glow that slowly breathes. Only your piece can step in. */
+/* The exit: an arched doorway the colour of the background, outlined in glowing teal (your
+   piece and the exit only); the glow breathes subtly. Only your piece can step in. It sits
+   above the other squares so its glow spills over the ones below instead of being cut off. */
 .square.goal {
+  z-index: 1;
   overflow: visible;
   border-radius: 40px 40px 3px 3px;
-  background: radial-gradient(closest-side, var(--teal) 45%, var(--teal-A700) 130%);
-  box-shadow: inset 0 0 0 3px rgba(0, 77, 64, 0.55), inset 0 0 20px 2px rgba(0, 77, 64, 0.5); /* teal 900 */
+  background: var(--black);
+  box-shadow: inset 0 0 0 3px var(--teal), 0 0 6px rgba(29, 233, 182, 0.35);
   animation: goalPulse 2.5s ease-in-out infinite alternate;
   cursor: default;
 }
 
 @keyframes goalPulse {
   from {
-    box-shadow: inset 0 0 0 3px rgba(0, 77, 64, 0.55), inset 0 0 20px 2px rgba(0, 77, 64, 0.15);
+    box-shadow: inset 0 0 0 3px var(--teal), 0 0 4px rgba(29, 233, 182, 0.25);
   }
   to {
-    box-shadow: inset 0 0 0 3px rgba(0, 77, 64, 0.55), inset 0 0 20px 2px rgba(0, 77, 64, 0.6);
+    box-shadow: inset 0 0 0 3px var(--teal), 0 0 8px rgba(29, 233, 182, 0.45);
   }
 }
 
@@ -329,6 +366,24 @@ body[data-menu-pos^="b"] #menu-btn {
   40% {
     background-color: var(--grey-850);
   }
+}
+
+/* When the wave reaches the exit, its outer glow swells as fast as the squares light up
+   (0.36s) but fades about five times as slowly, so the exit stands out as the goal. The
+   inside stays black, and it keeps breathing afterwards. */
+.square.goal.wave {
+  animation: goalPulse 2.5s ease-in-out infinite alternate, goalWave 2.4s linear;
+}
+
+@keyframes goalWave {
+  0% {
+    animation-timing-function: ease-in-out;
+  }
+  15% {
+    box-shadow: inset 0 0 0 3px var(--teal), 0 0 28px 6px rgba(29, 233, 182, 0.75);
+    animation-timing-function: cubic-bezier(0.3, 0, 0.5, 1);
+  }
+  /* No end keyframe: it fades into wherever the breathing glow is by then, with no jump */
 }
 
 /* =========================
@@ -357,13 +412,6 @@ body[data-menu-pos^="b"] #menu-btn {
   text-shadow: 0 0 40px var(--halo, rgba(29, 233, 182, 0.6));
 }
 
-/* Your piece standing in the goal (the winning move): dark on teal */
-.square.goal .piece.player {
-  color: var(--grey-900);
-  text-shadow: none;
-  animation: none;
-}
-
 /* Slow breathing halo. Only on when --halo is a registered (animatable) property; see game.js. */
 body.halo-pulse .piece {
   animation: haloPulse 3s ease-in-out infinite alternate;
@@ -378,8 +426,8 @@ body.halo-pulse .piece {
   }
 }
 
-/* Your piece breathes in teal (not once it's in the goal) */
-body.halo-pulse .square:not(.goal) .piece.player {
+/* Your piece breathes in teal */
+body.halo-pulse .piece.player {
   animation-name: haloPulseTeal;
 }
 
@@ -410,52 +458,68 @@ body[data-hints="always"] .piece.hint-dim {
   color: var(--teal);
 }
 
+/* Menu items and buttons named in card text */
+.control-text {
+  color: var(--teal);
+}
+
 /* =========================
-   Menu sheet (slides up from the bottom)
+   Menu drawer: slides out from the side the menu button is on, with Restart at the top
+   near the button, and its close X exactly where the button is
    ========================= */
 #menu-sheet {
   position: fixed;
   inset: 0;
   z-index: 140;
   background: rgba(0, 0, 0, 0.6);
+  /* Tapping the dimmed area closes the menu; iOS Safari only sends taps on plain areas
+     to elements that look clickable */
+  cursor: pointer;
+}
+
+.sheet {
+  cursor: default;
 }
 
 .sheet {
   position: absolute;
-  left: 50%;
+  top: 0;
   bottom: 0;
-  transform: translateX(-50%);
-  width: 100%;
-  max-width: 480px;
+  left: 0;
+  width: min(300px, 82vw);
   box-sizing: border-box;
-  padding: 10px 8px calc(env(safe-area-inset-bottom, 0px) + 24px);
+  overflow-y: auto;
+  padding: calc(env(safe-area-inset-top, 0px) + var(--edge)) 8px
+    calc(env(safe-area-inset-bottom, 0px) + 24px) calc(env(safe-area-inset-left, 0px) + 8px);
   background: var(--grey-900);
-  border-radius: 24px 24px 0 0;
-  animation: sheetUp 0.22s ease-out;
+  border-radius: 0 24px 24px 0;
+  animation: sheetLeft 0.22s ease-out;
 }
 
-@keyframes sheetUp {
+body[data-menu-pos="tr"] .sheet {
+  left: auto;
+  right: 0;
+  padding-left: 8px;
+  padding-right: calc(env(safe-area-inset-right, 0px) + 8px);
+  border-radius: 24px 0 0 24px;
+  animation-name: sheetRight;
+}
+
+@keyframes sheetLeft {
   from {
-    transform: translate(-50%, 100%);
-  }
-  to {
-    transform: translate(-50%, 0);
+    transform: translateX(-100%);
   }
 }
 
-.sheet-grip {
-  width: 40px;
-  height: 4px;
-  margin: 0 auto 8px;
-  border-radius: 2px;
-  background: var(--grey-800);
+@keyframes sheetRight {
+  from {
+    transform: translateX(100%);
+  }
 }
 
-/* The menu's heading: which puzzle you're on (clear of the close button) */
-.sheet-title {
-  padding: 8px 64px 4px 20px;
-  font-size: 15px;
-  color: var(--grey-500);
+/* The drawer's top row: room for the close X, which sits exactly where the menu button is */
+.sheet-head {
+  height: calc(var(--digit-top) + var(--counter-h) + 8px);
 }
 
 .sheet-row {
@@ -491,7 +555,7 @@ body[data-hints="always"] .piece.hint-dim {
   background: var(--grey-800);
 }
 
-/* Close X: top right of the menu sheet and of modal cards */
+/* Close X: top right of modal cards; in the menu drawer, exactly where the menu button is */
 .sheet-close,
 .modal-close {
   position: absolute;
@@ -510,6 +574,32 @@ body[data-hints="always"] .piece.hint-dim {
 .modal-close svg {
   width: 20px;
   height: 20px;
+}
+
+.sheet-close {
+  top: calc(env(safe-area-inset-top, 0px) + var(--ink-edge));
+  right: auto;
+  left: calc(env(safe-area-inset-left, 0px) + var(--edge));
+  width: var(--counter-h);
+  height: var(--counter-h);
+  border-radius: 10px;
+}
+
+body[data-menu-pos="tr"] .sheet-close {
+  left: auto;
+  right: calc(env(safe-area-inset-right, 0px) + var(--edge));
+}
+
+/* The drawer's X is drawn as large as the row icons */
+.sheet-close svg {
+  width: 24px;
+  height: 24px;
+}
+
+/* With the menu on the left, the row icons line up under the X (centred where the menu
+   button is): the sheet's own 8px padding plus this puts their centres there */
+body[data-menu-pos="tl"] .sheet-row {
+  padding-left: calc(var(--edge) + var(--counter-h) / 2 - 12px - 8px);
 }
 
 .sheet-close:active,
@@ -568,30 +658,6 @@ body[data-hints="always"] .piece.hint-dim {
 .btn.secondary {
   background: var(--grey-800);
   color: var(--white);
-}
-
-/* Text button with an icon, styled like a menu row (win screen "All puzzles") */
-.icon-link {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: fit-content;
-  min-height: 44px;
-  margin: 16px auto 0;
-  padding: 10px 16px;
-  border-radius: 8px;
-  font-size: 18px;
-  color: var(--white);
-}
-
-.icon-link svg {
-  width: 21px;
-  height: 21px;
-  stroke: var(--teal);
-}
-
-.icon-link:active {
-  background: var(--grey-800);
 }
 
 /* =========================
@@ -707,55 +773,10 @@ input:checked + .slider::before {
   opacity: 0.35;
 }
 
-/* Menu position picker: a mini phone screen with a dot in each corner */
-.pos-picker {
-  position: relative;
-  align-self: center;
-  width: 112px;
-  height: 192px;
-  margin-top: 12px;
-  border: 1px solid var(--grey-700);
-  border-radius: 16px;
-}
-
-.pos-dot {
-  position: absolute;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: var(--grey-800);
-  transform: translate(-50%, -50%);
-}
-
-.pos-dot.on {
-  background: var(--teal);
-}
-
-.pos-dot[data-pos^="t"] {
-  top: 14%;
-}
-.pos-dot[data-pos^="b"] {
-  top: 86%;
-}
-.pos-dot[data-pos$="l"] {
-  left: 24%;
-}
-.pos-dot[data-pos$="r"] {
-  left: 76%;
-}
-
-/* On short screens the picker squares up to save height */
-@media (max-height: 740px) {
-  .pos-picker {
-    width: 112px;
-    height: 112px;
-  }
-  .pos-dot[data-pos^="t"] {
-    top: 22%;
-  }
-  .pos-dot[data-pos^="b"] {
-    top: 78%;
-  }
+/* Text choices (menu button side) */
+.text-choices button {
+  padding: 0 16px;
+  font-size: 16px;
 }
 
 /* Room under Settings' Save button so it doesn't sit on the card's edge */
@@ -951,10 +972,94 @@ input:checked + .slider::before {
   color: var(--teal);
 }
 
+/* First card: your piece, an arrow, the exit (what the game is about) */
+.intro-piece.goal-pic {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  font-size: 60px;
+}
+
+.intro-arrow {
+  width: 30px;
+  height: 30px;
+  fill: none;
+  stroke: var(--grey-600);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* A small copy of the exit */
+.intro-door {
+  width: 52px;
+  height: 52px;
+  border-radius: 26px 26px 3px 3px;
+  background: var(--black);
+  box-shadow: inset 0 0 0 3px var(--teal), 0 0 6px rgba(29, 233, 182, 0.4);
+}
+
+.intro-piece .trophy {
+  margin-top: 0;
+}
+
 #intro-text {
   margin: 16px 0 4px;
   font-size: 18px;
   line-height: 1.45;
+}
+
+#intro-text p {
+  margin: 0;
+}
+
+#intro-text p + p {
+  margin-top: 0.6em;
+}
+
+/* Trophy reminder */
+.reach-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: bold;
+}
+
+#reach-text {
+  margin: 12px 0 4px;
+  font-size: 17px;
+  line-height: 1.45;
+}
+
+#reach-text p {
+  margin: 0;
+}
+
+#reach-text p + p {
+  margin-top: 0.6em;
+}
+
+.stacked-actions .btn {
+  display: block;
+  width: 100%;
+  margin: 12px 0 0;
+}
+
+.dont-show {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  font-size: 15px;
+  color: var(--grey-500);
+}
+
+.dont-show input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--teal);
 }
 
 /* =========================
@@ -1076,6 +1181,7 @@ input:checked + .slider::before {
 @media (prefers-reduced-motion: reduce) {
   .square.wave,
   .square.goal,
+  .square.goal.wave,
   .splash-piece,
   .splash-title,
   body.halo-pulse .piece,

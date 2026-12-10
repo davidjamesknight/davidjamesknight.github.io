@@ -97,6 +97,8 @@ if (!isUnlocked(levelIndex)) levelIndex = firstOpenUnfinished();
 const HINT_DELAYS = [0, 15, 30, 60];
 let hintsOn = localStorage.getItem("hintsOn") !== "false";
 let hintDelay = parseInt(localStorage.getItem("hintDelay"), 10);
+// With hints always on (0s), the wave still nudges you after this many seconds idle
+const ALWAYS_WAVE_DELAY = 15;
 const oldMode = localStorage.getItem("hintMode");
 if (oldMode !== null) {
   // migrate from the single "Always / 15 / 30 / 60 / Never" setting
@@ -112,11 +114,14 @@ const shownType = (type) =>
   playAs === "queen" && (type === "king" || type === "queen")
     ? type === "king" ? "queen" : "king"
     : type;
+// Trophy reminders: say when this try can no longer beat your trophy (on unless turned off)
+let reachWarn = localStorage.getItem("reachWarn") !== "false";
+let reachWarned = false; // shown already this try
 let menuPos = localStorage.getItem("menuPos");
-// The menu button sits in one of the four corners of the screen (middle-side spots from
-// the classic board move to the top on the same side)
-if (menuPos === "ml" || menuPos === "mr") menuPos = "t" + menuPos[1];
-if (!["tl", "tr", "bl", "br"].includes(menuPos)) menuPos = "tr";
+// The menu button sits in the top left (the default) or top right corner; positions saved
+// by older versions (bottom or middle corners) keep their side
+if (menuPos && /^[mb][lr]$/.test(menuPos)) menuPos = "t" + menuPos[1];
+if (menuPos !== "tl" && menuPos !== "tr") menuPos = "tl";
 
 // Idle hint state
 let hintActive = false;
@@ -157,6 +162,7 @@ function buildSquares(height, width) {
    ========================= */
 function renderBoard() {
   const [er, ec] = Rules.findEmpty(board);
+  const arrived = []; // pieces drawn on a square that held something else: no colour fade
   for (let r = 0; r < boardRows; r++) {
     for (let c = 0; c < boardCols; c++) {
       const type = board[r][c];
@@ -173,11 +179,21 @@ function renderBoard() {
       );
       sq.toggleAttribute("aria-hidden", gap);
       // The player's piece (stored as the king) is teal whichever piece it's drawn as
+      const glyph = isPiece ? pieceSymbols[shown] : "";
+      if (piece.textContent !== glyph) {
+        piece.style.transition = "none";
+        arrived.push(piece);
+      }
       piece.className = isPiece ? `piece ${shown}${type === "king" ? " player" : ""}` : "piece";
-      piece.textContent = isPiece ? pieceSymbols[shown] : "";
+      piece.textContent = glyph;
     }
   }
   syncHints(er, ec);
+  // A piece takes its colour at once when it lands (the fade is only for hints dimming)
+  if (arrived.length) {
+    void arrived[0].offsetWidth;
+    arrived.forEach((p) => (p.style.transition = ""));
+  }
   checkWin();
 }
 
@@ -201,8 +217,9 @@ function syncHints(er, ec) {
 
 function setMoveCount(n, flash) {
   moveCount = n;
-  moveCountEl.textContent = n;
-  $("move-label").textContent = n === 1 ? "move" : "moves";
+  // "3/12": your moves, then the fewest it can be done in
+  moveCountEl.innerHTML = `${n}<span class="fewest">/${LEVELS[levelIndex].par}</span>`;
+  $("move-label").textContent = "moves";
   if (!flash) return;
   moveCountEl.classList.add("flash");
   clearTimeout(setMoveCount.t);
@@ -255,16 +272,16 @@ function resetIdle() {
   }
   if (hintsOn && !won) {
     if (always) {
-      hintActive = true; // dim right away and keep it on; no wave in this mode
+      // Dim right away and keep it on; the wave still comes after a while idle
+      hintActive = true;
       syncHints();
-      return;
     }
     hintTimer = setTimeout(() => {
       hintActive = true;
       syncHints();
       playWave();
       waveTimer = setInterval(playWave, 9000);
-    }, hintDelay * 1000);
+    }, (always ? ALWAYS_WAVE_DELAY : hintDelay) * 1000);
   }
 }
 
@@ -275,7 +292,10 @@ document.addEventListener("pointerdown", resetIdle);
    ========================= */
 const toggleModal = (id, show) => $(id).classList.toggle("hidden", !show);
 
-$("menu-btn").addEventListener("click", () => toggleModal("menu-sheet", true));
+$("menu-btn").addEventListener("click", () => {
+  $("menu-skip").classList.toggle("hidden", skipIndex() === undefined); // nowhere to skip to
+  toggleModal("menu-sheet", true);
+});
 $("menu-close").addEventListener("click", () => toggleModal("menu-sheet", false));
 
 // Tap the dimmed area outside the sheet to close
@@ -305,6 +325,10 @@ $("menu-restart").addEventListener("click", () => {
   toggleModal("menu-sheet", false);
   confirmThen("Restart this puzzle?", restartLevel);
 });
+$("menu-skip").addEventListener("click", () => {
+  toggleModal("menu-sheet", false);
+  confirmThen("Skip this puzzle?", () => loadLevel(skipIndex()));
+});
 $("menu-puzzles").addEventListener("click", () => {
   toggleModal("menu-sheet", false);
   openPuzzles();
@@ -330,6 +354,7 @@ $("rules-got-it-btn").addEventListener("click", () =>
    ========================= */
 function applySettings() {
   $("hints-check").checked = hintsOn;
+  $("reach-check").checked = reachWarn;
   $("hint-delays").classList.toggle("off", !hintsOn);
   document.querySelectorAll("#hint-delays button").forEach((b) => {
     b.setAttribute("aria-pressed", String(Number(b.dataset.delay) === hintDelay));
@@ -342,9 +367,9 @@ function applySettings() {
     b.setAttribute("aria-pressed", String(b.dataset.piece === playAs))
   );
   $("rules-piece").textContent = playAs;
-  document.querySelectorAll(".pos-dot").forEach((d) => {
-    d.classList.toggle("on", d.dataset.pos === menuPos);
-  });
+  document.querySelectorAll("#menu-side button").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.pos === menuPos))
+  );
 }
 
 document.querySelectorAll(".piece-toggle button").forEach((b) =>
@@ -355,6 +380,11 @@ document.querySelectorAll(".piece-toggle button").forEach((b) =>
     if (board.length) renderBoard();
   })
 );
+
+$("reach-check").addEventListener("change", (e) => {
+  reachWarn = e.target.checked;
+  localStorage.setItem("reachWarn", String(reachWarn));
+});
 
 $("hints-check").addEventListener("change", (e) => {
   hintsOn = e.target.checked;
@@ -372,7 +402,7 @@ document.querySelectorAll("#hint-delays button").forEach((b) =>
   })
 );
 
-document.querySelectorAll(".pos-dot").forEach((d) =>
+document.querySelectorAll("#menu-side button").forEach((d) =>
   d.addEventListener("click", () => {
     menuPos = d.dataset.pos;
     localStorage.setItem("menuPos", menuPos);
@@ -392,15 +422,19 @@ function loadLevel(index, showIntro = true) {
   if (Rules.rows(board) !== boardRows || Rules.cols(board) !== boardCols)
     buildSquares(Rules.rows(board), Rules.cols(board));
   goalAt = Rules.goalPos(board);
-  $("menu-title").textContent = puzzleName(levelIndex);
+  $("puzzle-number").textContent = levelLabel(levelIndex);
   won = false;
   hintActive = false;
+  history = [];
+  reachWarned = false;
   setMoveCount(0, false);
   finishOverlay.classList.add("hidden");
   renderBoard();
   resetIdle();
-  playWave();
+  // The wave plays when the board comes into view: now, or once the card (or the loading
+  // screen) in front of it goes
   if (showIntro && LEVELS[levelIndex].intro) showIntroCard(LEVELS[levelIndex]);
+  else if (!$("splash")) playWave();
 }
 
 const restartLevel = () => loadLevel(levelIndex, false);
@@ -421,27 +455,54 @@ function nextIndex() {
   );
 }
 
+/* Skip puzzle: somewhere you still have something to win, never a gold. The next open
+   puzzle you haven't played (on from this one, then round from the start); failing that,
+   the earliest bronze; failing that, the earliest silver (outside the tutorial, which
+   earns no points). */
+function skipIndex() {
+  const others = [];
+  for (let i = levelIndex + 1; i < LEVELS.length; i++) others.push(i);
+  for (let i = 0; i < levelIndex; i++) others.push(i);
+  const open = others.filter(isUnlocked);
+  const trophy = (i) => Rules.trophyFor(best[LEVELS[i].id], LEVELS[i].par);
+  const earliest = (t) =>
+    open.filter((i) => !LEVELS[i].tutorial && isDone(i) && trophy(i) === t).sort((a, b) => a - b)[0];
+  return open.find((i) => !isDone(i)) ?? earliest("bronze") ?? earliest("silver");
+}
+
 function nextLevel() {
   const next = nextIndex();
   if (next === undefined) openPuzzles();
   else loadLevel(next);
 }
 
-// A puzzle's full name: "Chapter 1, puzzle 3" or "Tutorial, puzzle 3"
-function puzzleName(i) {
-  const { chapter } = LEVELS[i];
-  return `${CHAPTERS[chapter].name}, puzzle ${i - CHAPTERS[chapter].start + 1}`;
-}
+// Numbered as on the All puzzles page: "Puzzle 12" (counting on through the chapters), or
+// "Tutorial 3"
+const levelLabel = (i) => (LEVELS[i].tutorial ? `Tutorial ${LEVELS[i].num}` : `Puzzle ${LEVELS[i].num}`);
+
 
 /* Tutorial intro: the piece being taught and one line about how it moves */
 function showIntroCard(level) {
-  // The piece being taught: the first non-king piece, or the king on king-only boards
+  // The picture: the piece being taught (the first non-king piece, or the king on king-only
+  // boards), or the card's own icon: goal (your piece → the exit), king (general tips about
+  // your piece) or trophy (points)
   const taught =
+    level.icon === "trophy" ? null :
+    level.icon ? "king" :
     Rules.parseBoard(level.board)
       .flat()
       .find((p) => p && p !== "king" && p !== "gap" && p !== "goal") || "king";
-  $("intro-piece").textContent = pieceSymbols[shownType(taught)];
-  $("intro-piece").classList.toggle("king", taught === "king");
+  const pic = $("intro-piece");
+  pic.classList.toggle("king", taught === "king");
+  pic.classList.toggle("goal-pic", level.icon === "goal");
+  if (level.icon === "goal")
+    pic.innerHTML =
+      `${pieceSymbols[shownType("king")]}` +
+      '<svg class="intro-arrow" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6" /></svg>' +
+      '<span class="intro-door"></span>';
+  else if (level.icon === "trophy")
+    pic.innerHTML = `<div class="trophy" data-trophy="gold">${TROPHY_SVG}</div>`;
+  else pic.textContent = pieceSymbols[shownType(taught)];
   // Playing as the queen swaps how kings and queens are drawn, so swap the words too
   let text =
     playAs === "queen"
@@ -451,11 +512,17 @@ function showIntroCard(level) {
   // "exit" in teal, and your piece's name on the cards about your piece (as in How to play)
   const words = taught === "king" ? /\bexit\b|\b(king|queen)s?\b/gi : /\bexit\b/g;
   text = text.replace(words, (w) => `<span class="king-text">${w}</span>`);
-  $("intro-text").innerHTML = text; // intros are the app's own text (levels.js)
+  // [Menu items and buttons] in teal too, as controls
+  text = text.replace(/\[([^\]]+)\]/g, '<span class="control-text">$1</span>');
+  // A blank line starts a new paragraph. Intros are the app's own text (levels.js).
+  $("intro-text").innerHTML = text.split("\n\n").map((t) => `<p>${t}</p>`).join("");
   toggleModal("intro-overlay", true);
 }
 
-$("intro-ok").addEventListener("click", () => toggleModal("intro-overlay", false));
+$("intro-ok").addEventListener("click", () => {
+  toggleModal("intro-overlay", false);
+  playWave();
+});
 
 const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -514,8 +581,8 @@ function checkWin() {
     $("try-again").classList.toggle("hidden", trophy === "gold");
     const showFinish = () => {
       renderMeter($("win-meter"), totalPoints(), totalBefore, trophy);
-      // With nothing left to play, All puzzles is enough
-      $("new-game").classList.toggle("hidden", nextIndex() === undefined);
+      // With nothing left to play, it takes you to all the puzzles instead
+      $("new-game").textContent = nextIndex() === undefined ? "All puzzles" : "Next puzzle";
       finishOverlay.classList.remove("hidden");
     };
     // A new chapter gets its own moment first, then the win screen
@@ -526,17 +593,86 @@ function checkWin() {
   }
 }
 
+/* Like heat left on a keypad, a move leaves a print: the square the piece landed on lightens
+   and slowly cools back to grey, and the square it left keeps a fainter one. They cool over
+   several seconds, so the last few moves stay faintly visible: a subtle hint for retracing. */
+function warm(to, from) {
+  if (reduceMotion()) return;
+  const glow = (pos, colour, ms) => {
+    if (!pos || (goalAt && pos[0] === goalAt[0] && pos[1] === goalAt[1])) return;
+    squares[pos[0]][pos[1]].sq.animate(
+      [{ backgroundColor: colour }, { backgroundColor: getComputedStyle(document.body).getPropertyValue("--grey-900") }],
+      { duration: ms, easing: "cubic-bezier(0.3, 0, 0.6, 1)" }
+    );
+  };
+  glow(to, "#363636", 6000);
+  glow(from, "#2b2b2b", 6000);
+}
+
+/* Moves made, as [fromRow, fromCol, toRow, toCol]. Retracing them in reverse order takes
+   them back: moving a piece straight back to where it just came from removes that move,
+   so the count is always the moves still standing. */
+let history = [];
+
 function onSquare(r, c) {
   if (won) return;
   const next = Rules.applyMove(board, r, c);
   if (next) {
+    // Where the piece went: the one other square that changed
+    let to = null;
+    next.forEach((row, rr) => row.forEach((p, cc) => {
+      if ((rr !== r || cc !== c) && p !== board[rr][cc]) to = [rr, cc];
+    }));
+    const last = history[history.length - 1];
+    if (last && to && last[2] === r && last[3] === c && last[0] === to[0] && last[1] === to[1]) history.pop();
+    else history.push([r, c, ...(to || [r, c])]);
     board = next;
     hintActive = false;
-    setMoveCount(moveCount + 1, true);
+    setMoveCount(history.length, true);
+    warm(to, [r, c]);
     renderBoard();
     resetIdle();
+    checkReach();
   }
 }
+
+/* On a puzzle you've solved without gold: once this try has used as many moves as the next
+   trophy up allows without escaping, it can't earn that trophy (unless you retrace), so say
+   so once and offer a restart */
+function checkReach() {
+  const level = LEVELS[levelIndex];
+  const prev = best[level.id];
+  if (!reachWarn || reachWarned || won || level.tutorial || prev === undefined) return;
+  const had = Rules.trophyFor(prev, level.par);
+  if (had === "gold") return;
+  const want = had === "silver" ? "gold" : "silver";
+  const limit = Rules.trophyThresholds(level.par)[want];
+  if (history.length < limit) return;
+  reachWarned = true;
+  const cap = (w) => w[0].toUpperCase() + w.slice(1);
+  $("reach-title").textContent = `${cap(want)} is out of reach`;
+  $("reach-text").innerHTML =
+    `<p>Your best here is ${had}, ${prev} moves. ${cap(want)} needs ${limit} moves or fewer, ` +
+    `and you've used ${limit} without escaping.</p>` +
+    `<p>Retrace your moves, or restart to try for ${want}.</p>`;
+  $("reach-mute").checked = false;
+  toggleModal("reach-overlay", true);
+}
+
+function closeReach() {
+  toggleModal("reach-overlay", false);
+  if ($("reach-mute").checked) {
+    reachWarn = false;
+    localStorage.setItem("reachWarn", "false");
+    applySettings();
+  }
+}
+
+$("reach-keep").addEventListener("click", closeReach);
+$("reach-restart").addEventListener("click", () => {
+  closeReach();
+  confirmThen("Restart this puzzle?", restartLevel);
+});
 
 /* =========================
    Points meter: like an XP bar, it fills from the last chapter gate passed to the next one
@@ -672,7 +808,6 @@ function pickPuzzle(i) {
 $("puzzles-close").addEventListener("click", () =>
   toggleModal("puzzles-overlay", false)
 );
-$("win-puzzles").addEventListener("click", openPuzzles);
 
 $("try-again").addEventListener("click", restartLevel);
 $("new-game").addEventListener("click", nextLevel);
@@ -698,7 +833,9 @@ loadLevel(levelIndex);
   const el = $("splash");
   $("splash-piece").textContent = pieceSymbols[shownType("king")];
   const hide = () => {
+    if (el.classList.contains("gone")) return;
     el.classList.add("gone");
+    if ($("intro-overlay").classList.contains("hidden")) playWave();
     setTimeout(() => el.remove(), 600);
   };
   const timer = setTimeout(hide, reduceMotion() ? 600 : 1600);
