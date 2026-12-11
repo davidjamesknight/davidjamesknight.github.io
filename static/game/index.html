@@ -104,16 +104,24 @@
             After you've been idle this long, pieces that can't move slowly dim.
           </p>
 
-          <div class="setting-item">
-            <label for="reach-check">Suggest restarts</label>
+          <div class="setting-item" id="par-setting">
+            <label for="par-check">Show fewest moves</label>
             <label class="switch">
-              <input type="checkbox" id="reach-check" />
+              <input type="checkbox" id="par-check" />
               <span class="slider"></span>
             </label>
           </div>
-          <p class="setting-description">
-            When you replay a puzzle, asks if you want to restart once gold is out of reach.
-          </p>
+          <!-- Filled in by game.js: locked until the tutorial introduces the move counter -->
+          <p class="setting-description" id="par-note"></p>
+
+          <div class="setting-item">
+            <label for="confirm-restart-check">Ask before restarting</label>
+            <label class="switch">
+              <input type="checkbox" id="confirm-restart-check" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <p class="setting-description">Asks you to confirm before starting the puzzle over.</p>
 
           <div class="setting-item">
             <span id="play-as-label">Player icon</span>

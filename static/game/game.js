@@ -123,9 +123,12 @@ const shownType = (type) => {
 // The Player icon setting opens once you reach the tutorial that introduces queens (the first
 // puzzle after the kings-only ones), and stays open
 let iconOpen = localStorage.getItem("iconOpen") === "true";
-// Suggest restarts: offer a restart on a replay once gold is out of reach (on by default)
-let reachWarn = localStorage.getItem("reachWarn") !== "false";
-let reachWarned = false; // shown already this try
+// Show fewest moves: the "/12" beside your move count and the target on the win screen (on by
+// default). The setting opens at the tutorial that explains the counter (opens: "fewest").
+let showPar = localStorage.getItem("showPar") !== "false";
+// Ask before restarting: confirm Restart puzzle from the menu (on by default)
+let confirmRestart = localStorage.getItem("confirmRestart") !== "false";
+let parOpen = localStorage.getItem("parOpen") === "true";
 let menuPos = localStorage.getItem("menuPos");
 // The menu button sits in the top left (the default) or top right corner; positions saved
 // by older versions (bottom or middle corners) keep their side
@@ -226,8 +229,8 @@ function syncHints(er, ec) {
 
 function setMoveCount(n, flash) {
   moveCount = n;
-  // "3/12": your moves, then the fewest it can be done in
-  moveCountEl.innerHTML = `${n}<span class="fewest">/${LEVELS[levelIndex].par}</span>`;
+  // "3/12": your moves, then the fewest it can be done in (unless Show fewest moves is off)
+  moveCountEl.innerHTML = showPar ? `${n}<span class="fewest">/${LEVELS[levelIndex].par}</span>` : `${n}`;
   $("move-label").textContent = "moves";
   if (!flash) return;
   moveCountEl.classList.add("flash");
@@ -336,7 +339,8 @@ $("confirm-no").addEventListener("click", () => {
 
 $("menu-restart").addEventListener("click", () => {
   toggleModal("menu-sheet", false);
-  confirmThen("Restart this puzzle?", restartLevel);
+  if (!confirmRestart) restartLevel();
+  else confirmThen("Restart this puzzle?", restartLevel);
 });
 $("menu-skip").addEventListener("click", () => {
   toggleModal("menu-sheet", false);
@@ -367,7 +371,13 @@ $("rules-got-it-btn").addEventListener("click", () =>
    ========================= */
 function applySettings() {
   $("hints-check").checked = hintsOn;
-  $("reach-check").checked = reachWarn;
+  $("par-check").checked = showPar;
+  $("confirm-restart-check").checked = confirmRestart;
+  $("par-check").disabled = !parOpen;
+  $("par-setting").classList.toggle("off", !parOpen);
+  $("par-note").textContent = parOpen
+    ? "Shows the fewest moves possible next to your move count and when you finish."
+    : "Available once the tutorial introduces the move counter.";
   $("hint-delays").classList.toggle("off", !hintsOn);
   document.querySelectorAll("#hint-delays button").forEach((b) => {
     b.setAttribute("aria-pressed", String(Number(b.dataset.delay) === hintDelay));
@@ -399,9 +409,14 @@ document.querySelectorAll(".piece-toggle button").forEach((b) =>
   })
 );
 
-$("reach-check").addEventListener("change", (e) => {
-  reachWarn = e.target.checked;
-  localStorage.setItem("reachWarn", String(reachWarn));
+$("confirm-restart-check").addEventListener("change", (e) => {
+  confirmRestart = e.target.checked;
+  localStorage.setItem("confirmRestart", String(confirmRestart));
+});
+$("par-check").addEventListener("change", (e) => {
+  showPar = e.target.checked;
+  localStorage.setItem("showPar", String(showPar));
+  if (board.length) setMoveCount(moveCount, false);
 });
 
 $("hints-check").addEventListener("change", (e) => {
@@ -436,6 +451,10 @@ function loadLevel(index, showIntro = true) {
   if (index < 0 || index >= LEVELS.length || !isUnlocked(index)) return;
   levelIndex = index;
   localStorage.setItem("levelId", LEVELS[levelIndex].id);
+  if (!parOpen && LEVELS.findIndex((l) => l.opens === "fewest") <= levelIndex) {
+    parOpen = true;
+    localStorage.setItem("parOpen", "true");
+  }
   if (!iconOpen && !LEVELS[levelIndex].kingsOnly) {
     iconOpen = true;
     localStorage.setItem("iconOpen", "true");
@@ -449,7 +468,6 @@ function loadLevel(index, showIntro = true) {
   won = false;
   hintActive = false;
   history = [];
-  reachWarned = false;
   setMoveCount(0, false);
   finishOverlay.classList.add("hidden");
   renderBoard();
@@ -606,7 +624,11 @@ function checkWin() {
     $("result-moves").textContent = moveCount;
     $("result-moves-label").textContent = moveCount === 1 ? "move" : "moves";
     $("result-note").textContent =
-      moveCount <= fewest ? "That's the fewest possible." : `It can be done in ${fewest}.`;
+      moveCount <= fewest
+        ? "That's the fewest possible."
+        : showPar
+          ? `It can be done in ${fewest}.`
+          : "It can be done in fewer."; // Show fewest moves off: don't give the number away
     // Gold is the top result, so there's nothing to replay for
     $("try-again").classList.toggle("hidden", trophy === "gold");
     const showFinish = () => {
@@ -660,22 +682,9 @@ function onSquare(r, c) {
     warm(to, [r, c]);
     renderBoard();
     resetIdle();
-    checkReach();
   }
 }
 
-/* Suggest restarts: on a puzzle you've solved without gold, once this try has used as many
-   moves as gold allows without escaping, it can't earn gold (unless you retrace), so offer a
-   restart, once per try. Cancel keeps playing. */
-function checkReach() {
-  const level = LEVELS[levelIndex];
-  const prev = best[level.id];
-  if (!reachWarn || reachWarned || won || level.tutorial || prev === undefined) return;
-  if (Rules.trophyFor(prev, level.par) === "gold") return;
-  if (history.length < Rules.trophyThresholds(level.par).gold) return;
-  reachWarned = true;
-  confirmThen("Gold is out of reach. Restart this puzzle?", restartLevel);
-}
 
 
 /* =========================
