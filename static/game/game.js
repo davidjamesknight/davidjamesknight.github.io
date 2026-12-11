@@ -28,6 +28,14 @@ let board = [];
 let moveCount = 0;
 let won = false;
 
+/* Modes, picked on the main menu each time: the tutorial, Quest (the numbered rooms, with
+   trophies and points; both "challenge" here) or Zen (an endless run of generated boards, no
+   scores). body[data-mode] is "tutorial", "quest", "zen", or "menu" while the main menu is up. */
+let mode = "challenge"; // the tutorial and Quest; body[data-mode] tells them apart
+let sliding = false; // on the way to the next room: no moves until it lands
+const zen = () => mode === "zen";
+const menuShown = () => !$("splash").classList.contains("gone");
+
 // Best (fewest) moves per puzzle id. Trophies are derived from this when shown.
 // Temporary: moves to @capacitor/preferences with the rest of progress.
 let best = {};
@@ -40,11 +48,11 @@ try {
 const FIRST_PUZZLE = LEVELS.findIndex((l) => !l.tutorial);
 LEVELS.forEach((l, i) => (l.num = l.tutorial ? i + 1 : i - FIRST_PUZZLE + 1));
 
-// Chapters: the tutorial, then groups of 10 puzzles ("Chapter 1" to "Chapter 10")
+// Chapters (called castles): the tutorial, then groups of 10 rooms ("Castle 1" to "Castle 10")
 const CHAPTERS = [{ start: 0, end: FIRST_PUZZLE, name: "Tutorial" }];
 for (let s = FIRST_PUZZLE; s < LEVELS.length; s += 10) {
   const end = Math.min(s + 10, LEVELS.length);
-  CHAPTERS.push({ start: s, end, name: `Chapter ${CHAPTERS.length}` });
+  CHAPTERS.push({ start: s, end, name: `Castle ${CHAPTERS.length}` });
 }
 CHAPTERS.forEach((ch, n) => {
   for (let i = ch.start; i < ch.end; i++) LEVELS[i].chapter = n;
@@ -65,9 +73,11 @@ const isDone = (i) => best[LEVELS[i].id] !== undefined;
 const levelPoints = (i) =>
   LEVELS[i].tutorial ? 0 : Rules.pointsFor(best[LEVELS[i].id], LEVELS[i].par, LEVELS[i].chapter);
 // Players who solved a numbered puzzle got through the tutorial already, even if it has since
-// gained new puzzles they haven't seen
+// gained new puzzles they haven't seen; "tutorialPassed" keeps that after a Quest reset
 const tutorialDone = () =>
-  LEVELS.every((l, i) => !l.tutorial || isDone(i)) || LEVELS.some((l, i) => !l.tutorial && isDone(i));
+  LEVELS.every((l, i) => !l.tutorial || isDone(i)) ||
+  LEVELS.some((l, i) => !l.tutorial && isDone(i)) ||
+  localStorage.getItem("tutorialPassed") === "true";
 const chapterSize = (n) => CHAPTERS[n].end - CHAPTERS[n].start;
 
 function totalPoints() {
@@ -109,29 +119,26 @@ if (oldMode !== null) {
   if (hintsOn) hintDelay = parseInt(oldMode, 10);
   localStorage.removeItem("hintMode");
 }
-if (!HINT_DELAYS.includes(hintDelay)) hintDelay = 30;
+const DEFAULT_HINT_DELAY = 30;
+if (!HINT_DELAYS.includes(hintDelay)) hintDelay = DEFAULT_HINT_DELAY;
 // Which piece you play: kings and queens move the same here (one step any way), so the
 // player can be either; the other one is drawn for the puzzle's white pieces.
 let playAs = localStorage.getItem("playAs") === "queen" ? "queen" : "king";
-// The first tutorials (kingsOnly) draw only kings, your piece included, whatever the setting:
-// a queen there would look as if it could slide across the blank squares. Their blockers are
-// queens, which move exactly like kings, drawn as white kings.
-const kingsOnly = () => !!LEVELS[levelIndex]?.kingsOnly;
+const inTutorial = () => !zen() && !!LEVELS[levelIndex]?.tutorial;
+// The first tutorials (kingsOnly) draw only kings, your piece included, whatever the Player icon
+// setting: a queen there would look as if it could slide across the blank squares. Their
+// blockers are queens, which move exactly like kings, drawn as white kings.
+const kingsOnly = () => inTutorial() && !!LEVELS[levelIndex]?.kingsOnly;
 const playing = () => (kingsOnly() ? "king" : playAs);
 const shownType = (type) => {
   if (type !== "king" && type !== "queen") return type;
   if (kingsOnly()) return "king";
-  return playAs === "queen" ? (type === "king" ? "queen" : "king") : type;
+  return playing() === "queen" ? (type === "king" ? "queen" : "king") : type;
 };
-// The Player icon setting opens once you reach the tutorial that introduces queens (the first
-// puzzle after the kings-only ones), and stays open
-let iconOpen = localStorage.getItem("iconOpen") === "true";
-// Show fewest moves: the "/12" beside your move count and the target on the win screen (on by
-// default). The setting opens at the tutorial that explains the counter (opens: "fewest").
-let showPar = localStorage.getItem("showPar") !== "false";
-// Ask before restarting: confirm Restart puzzle from the menu (on by default)
+// Settings saved by older versions that no longer exist
+["iconOpen", "parOpen", "showPar"].forEach((k) => localStorage.removeItem(k));
+// Confirm before restarting: confirm Restart room from the menu (on by default)
 let confirmRestart = localStorage.getItem("confirmRestart") !== "false";
-let parOpen = localStorage.getItem("parOpen") === "true";
 let menuPos = localStorage.getItem("menuPos");
 // The menu button sits in the top left (the default) or top right corner; positions saved
 // by older versions (bottom or middle corners) keep their side
@@ -232,10 +239,17 @@ function syncHints(er, ec) {
 
 function setMoveCount(n, flash) {
   moveCount = n;
-  // "3/12": your moves, then the fewest it can be done in (unless Show fewest moves is off)
-  moveCountEl.innerHTML = showPar ? `${n}<span class="fewest">/${LEVELS[levelIndex].par}</span>` : `${n}`;
+  // "3/12": your moves, then the fewest it can be done in (never in Zen mode, which keeps the
+  // fewest to itself)
+  const level = zen() ? zenLevel : LEVELS[levelIndex];
+  const fewest = !zen();
+  moveCountEl.innerHTML = fewest ? `${n}<span class="fewest">/${level.par}</span>` : `${n}`;
   $("move-label").textContent = "moves";
   if (!flash) return;
+  // The flash takes the trophy this count is still on track for in Quest (gold, then silver,
+  // then bronze); teal in the tutorial, which has no trophies, and in Zen
+  if (fewest && !level.tutorial) moveCountEl.dataset.trophy = Rules.trophyFor(n, level.par);
+  else delete moveCountEl.dataset.trophy;
   moveCountEl.classList.add("flash");
   clearTimeout(setMoveCount.t);
   setMoveCount.t = setTimeout(
@@ -285,7 +299,7 @@ function resetIdle() {
     hintActive = false;
     syncHints();
   }
-  if (hintsOn && !won) {
+  if (hintsOn && !won && !menuShown()) {
     if (always) {
       // Dim right away and keep it on; the wave still comes after a while idle
       hintActive = true;
@@ -308,9 +322,13 @@ document.addEventListener("pointerdown", resetIdle);
 const toggleModal = (id, show) => $(id).classList.toggle("hidden", !show);
 
 $("menu-btn").addEventListener("click", () => {
-  // Skip is hidden when there's nowhere to skip to (in the tutorial it goes to the next unfinished
-  // tutorial puzzle; All puzzles shows Chapter 1 opens when you finish the tutorial)
-  $("menu-skip").classList.toggle("hidden", skipIndex() === undefined);
+  // Skip is greyed out in the tutorial until it's been finished (it's taught only in its last
+  // room), so replays can skip ahead; hidden when there's nowhere to skip to (Zen always has
+  // another board)
+  const locked = inTutorial() && !tutorialDone();
+  $("menu-skip").disabled = locked;
+  $("menu-puzzles").disabled = locked; // likewise All rooms, which lists only tutorial rooms there
+  $("menu-skip").classList.toggle("hidden", !zen() && !locked && skipIndex() === undefined);
   toggleModal("menu-sheet", true);
 });
 $("menu-close").addEventListener("click", () => toggleModal("menu-sheet", false));
@@ -321,12 +339,56 @@ $("menu-sheet").addEventListener("click", (e) => {
 });
 
 let pendingAction = null;
-function confirmThen(title, action) {
-  if (moveCount === 0 || won) return action();
+// Yes/Cancel prompt; detail and the Yes label are for prompts that need more (Reset progress)
+function ask(title, action, detail = "", yes = "Yes") {
   $("confirm-title").textContent = title;
+  $("confirm-detail").textContent = detail;
+  $("confirm-detail").classList.toggle("hidden", !detail);
+  $("confirm-yes").textContent = yes;
   pendingAction = action;
   toggleModal("confirm-overlay", true);
 }
+// Asks only when there's a try in progress to lose
+function confirmThen(title, action) {
+  if (moveCount === 0 || won) return action();
+  ask(title, action);
+}
+
+/* Reset progress (Settings): erases scores, and with them trophies, points and open chapters,
+   Zen rooms, and where you were. Settings stay. Reloads into the main menu. */
+/* Reset progress: just the mode you're in (there's none in the tutorial). Quest keeps your
+   tutorial results, so Quest and Zen stay open; either way you're back on the main menu. */
+function syncResetSetting() {
+  $("reset-progress").textContent = zen() ? "Reset Zen progress" : "Reset Quest progress";
+  $("reset-note").textContent = zen()
+    ? "Starts Zen over from room 1."
+    : "Erases your trophies and points, and closes every castle but the first.";
+}
+
+$("reset-progress").addEventListener("click", () =>
+  zen()
+    ? ask(
+        "Reset Zen progress?",
+        () => {
+          ZEN_KEYS.forEach((k) => localStorage.removeItem(k));
+          location.reload();
+        },
+        "Zen will start over from room 1. This can't be undone.",
+        "Reset"
+      )
+    : ask(
+        "Reset Quest progress?",
+        () => {
+          if (tutorialDone()) localStorage.setItem("tutorialPassed", "true");
+          LEVELS.forEach((l) => !l.tutorial && delete best[l.id]);
+          localStorage.setItem("best", JSON.stringify(best));
+          localStorage.removeItem("levelId");
+          location.reload();
+        },
+        "Your trophies, points and castles will be lost. This can't be undone.",
+        "Reset"
+      )
+);
 
 $("confirm-yes").addEventListener("click", () => {
   toggleModal("confirm-overlay", false);
@@ -341,22 +403,28 @@ $("confirm-no").addEventListener("click", () => {
 $("menu-restart").addEventListener("click", () => {
   toggleModal("menu-sheet", false);
   if (!confirmRestart) restartLevel();
-  else confirmThen("Restart this puzzle?", restartLevel);
+  else confirmThen("Restart this room?", restartLevel);
 });
 $("menu-skip").addEventListener("click", () => {
   toggleModal("menu-sheet", false);
-  confirmThen("Skip this puzzle?", () => loadLevel(skipIndex()));
+  confirmThen("Skip this room?", () => (zen() ? zenSkip() : loadLevel(skipIndex())));
+});
+$("menu-main").addEventListener("click", () => {
+  toggleModal("menu-sheet", false);
+  confirmThen("Leave this room?", showMainMenu);
 });
 $("menu-puzzles").addEventListener("click", () => {
   toggleModal("menu-sheet", false);
   openPuzzles();
 });
 $("menu-settings").addEventListener("click", () => {
+  syncResetSetting();
   toggleModal("menu-sheet", false);
   toggleModal("settings-overlay", true);
 });
 $("menu-rules").addEventListener("click", () => {
   toggleModal("menu-sheet", false);
+  $("rules-piece").textContent = playing();
   toggleModal("rules-overlay", true);
 });
 
@@ -370,32 +438,27 @@ $("rules-got-it-btn").addEventListener("click", () =>
 /* =========================
    Settings
    ========================= */
+// How quickly hints fade in, for CSS
+function syncHintMode() {
+  document.body.dataset.hints = hintsOn && hintDelay === 0 ? "always" : "idle";
+}
+
 function applySettings() {
   $("hints-check").checked = hintsOn;
-  $("par-check").checked = showPar;
   $("confirm-restart-check").checked = confirmRestart;
-  $("par-check").disabled = !parOpen;
-  $("par-setting").classList.toggle("off", !parOpen);
-  $("par-note").textContent = parOpen
-    ? "Shows the fewest moves possible next to your move count and when you finish."
-    : "Available once the tutorial introduces the move counter.";
   $("hint-delays").classList.toggle("off", !hintsOn);
   document.querySelectorAll("#hint-delays button").forEach((b) => {
     b.setAttribute("aria-pressed", String(Number(b.dataset.delay) === hintDelay));
     b.disabled = !hintsOn;
   });
-  document.body.dataset.hints = hintsOn && hintDelay === 0 ? "always" : "idle";
+  syncHintMode();
   document.body.dataset.menuPos = menuPos;
   document.body.dataset.playAs = playAs;
-  document.querySelectorAll(".piece-toggle button").forEach((b) => {
-    b.setAttribute("aria-pressed", String(b.dataset.piece === playAs));
-    b.disabled = !iconOpen;
-  });
-  document.querySelector(".piece-toggle").classList.toggle("off", !iconOpen);
-  $("play-as-note").textContent = iconOpen
-    ? "This doesn't affect how your piece moves."
-    : "Available once the tutorial introduces queens.";
-  $("rules-piece").textContent = playAs;
+  // Your piece in the doorways (main menu, Zen milestones)
+  document.querySelectorAll(".door-piece").forEach((p) => (p.textContent = pieceSymbols[playAs]));
+  document.querySelectorAll(".piece-toggle button").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.piece === playAs))
+  );
   document.querySelectorAll("#menu-side button").forEach((b) =>
     b.setAttribute("aria-pressed", String(b.dataset.pos === menuPos))
   );
@@ -413,11 +476,6 @@ document.querySelectorAll(".piece-toggle button").forEach((b) =>
 $("confirm-restart-check").addEventListener("change", (e) => {
   confirmRestart = e.target.checked;
   localStorage.setItem("confirmRestart", String(confirmRestart));
-});
-$("par-check").addEventListener("change", (e) => {
-  showPar = e.target.checked;
-  localStorage.setItem("showPar", String(showPar));
-  if (board.length) setMoveCount(moveCount, false);
 });
 
 $("hints-check").addEventListener("change", (e) => {
@@ -448,24 +506,28 @@ document.querySelectorAll("#menu-side button").forEach((d) =>
    Game logic
    ========================= */
 // showIntro: tutorial intro cards show when a puzzle is opened, not on restart
-function loadLevel(index, showIntro = true) {
+// wave: false when the board slides in, which plays the wave once it's in place
+function loadLevel(index, showIntro = true, wave = true) {
   if (index < 0 || index >= LEVELS.length || !isUnlocked(index)) return;
   levelIndex = index;
-  localStorage.setItem("levelId", LEVELS[levelIndex].id);
-  if (!parOpen && LEVELS.findIndex((l) => l.opens === "fewest") <= levelIndex) {
-    parOpen = true;
-    localStorage.setItem("parOpen", "true");
-  }
-  if (!iconOpen && !LEVELS[levelIndex].kingsOnly) {
-    iconOpen = true;
-    localStorage.setItem("iconOpen", "true");
-    applySettings();
-  }
-  board = Rules.parseBoard(LEVELS[levelIndex].board);
+  const tutorial = !!LEVELS[levelIndex].tutorial;
+  document.body.dataset.mode = tutorial ? "tutorial" : "quest";
+  // Where you are in Quest; the tutorial picks up at its first unfinished room instead
+  if (!tutorial) localStorage.setItem("levelId", LEVELS[levelIndex].id);
+  syncHintMode();
+  $("puzzle-number").textContent = levelLabel(levelIndex);
+  startBoard(LEVELS[levelIndex].board);
+  // The wave plays when the board comes into view: now, or once the card in front of it goes
+  if (showIntro && LEVELS[levelIndex].intro) showIntroCard(LEVELS[levelIndex]);
+  else if (wave && !menuShown()) playWave();
+}
+
+// Sets up a fresh try at a board (either mode)
+function startBoard(str) {
+  board = Rules.parseBoard(str);
   if (Rules.rows(board) !== boardRows || Rules.cols(board) !== boardCols)
     buildSquares(Rules.rows(board), Rules.cols(board));
   goalAt = Rules.goalPos(board);
-  $("puzzle-number").textContent = levelLabel(levelIndex);
   won = false;
   hintActive = false;
   history = [];
@@ -473,13 +535,9 @@ function loadLevel(index, showIntro = true) {
   finishOverlay.classList.add("hidden");
   renderBoard();
   resetIdle();
-  // The wave plays when the board comes into view: now, or once the card (or the loading
-  // screen) in front of it goes
-  if (showIntro && LEVELS[levelIndex].intro) showIntroCard(LEVELS[levelIndex]);
-  else if (!$("splash")) playWave();
 }
 
-const restartLevel = () => loadLevel(levelIndex, false);
+const restartLevel = () => (zen() ? !sliding && loadZen() : loadLevel(levelIndex, false));
 
 /* Next puzzle: the one after this, in order, even when replaying earlier puzzles. If that
    one's locked (or this was the last), the next open puzzle you haven't finished (going on
@@ -487,6 +545,8 @@ const restartLevel = () => loadLevel(levelIndex, false);
    the next open one without gold; failing that, the puzzle grid */
 function nextIndex() {
   const after = levelIndex + 1;
+  // In the tutorial: its next room (after its last, the main menu: see nextLevel)
+  if (LEVELS[levelIndex].tutorial) return LEVELS[after]?.tutorial ? after : undefined;
   if (after < LEVELS.length && isUnlocked(after)) return after;
   const order = [];
   for (let i = levelIndex + 1; i < LEVELS.length; i++) order.push(i);
@@ -504,24 +564,82 @@ function nextIndex() {
       earns no points). Easier puzzles come first, whether bronze or silver, so a stuck
       player gets the likeliest win. */
 function skipIndex() {
+  // Replaying the finished tutorial: on to its next room, in order (none from the last)
+  if (inTutorial() && tutorialDone()) return LEVELS[levelIndex + 1]?.tutorial ? levelIndex + 1 : undefined;
   const others = [];
   for (let i = levelIndex + 1; i < LEVELS.length; i++) others.push(i);
   for (let i = 0; i < levelIndex; i++) others.push(i);
-  const open = others.filter(isUnlocked);
+  // The tutorial skips to tutorial rooms, Quest to Quest rooms
+  const sameGroup = (i) => !!LEVELS[i].tutorial === !!LEVELS[levelIndex].tutorial;
+  const open = others.filter((i) => sameGroup(i) && isUnlocked(i));
   const notGold = (i) =>
     !LEVELS[i].tutorial && isDone(i) && Rules.trophyFor(best[LEVELS[i].id], LEVELS[i].par) !== "gold";
   return open.find((i) => !isDone(i)) ?? open.find(notGold);
 }
 
+// The tutorial's last room goes back to the main menu, where Quest and Zen are now open
+const tutorialEnds = () => inTutorial() && !LEVELS[levelIndex + 1]?.tutorial;
+
 function nextLevel() {
+  if (tutorialEnds()) return showMainMenu();
   const next = nextIndex();
   if (next === undefined) openPuzzles();
-  else loadLevel(next);
+  // Quest rooms slide in; tutorial rooms, whose shapes differ, just appear with their card
+  else if (inTutorial()) loadLevel(next);
+  else slideToNext(() => loadLevel(next, true, false));
 }
 
-// Numbered as on the All puzzles page: "Puzzle 12" (counting on through the chapters), or
+// Where the main menu's buttons start: Quest picks up where you left it (or the first open
+// room you haven't solved); the tutorial at its first unfinished room, or from the start
+function questStart() {
+  const saved = indexOfId(localStorage.getItem("levelId"));
+  if (saved >= 0 && !LEVELS[saved].tutorial && isUnlocked(saved)) return saved;
+  const i = LEVELS.findIndex((l, k) => !l.tutorial && isUnlocked(k) && !isDone(k));
+  return i >= 0 ? i : FIRST_PUZZLE;
+}
+
+function tutorialStart() {
+  const i = LEVELS.findIndex((l, k) => l.tutorial && !isDone(k));
+  return i >= 0 ? i : 0;
+}
+
+/* Sliding on to the next room (Zen after every solve; Quest once the win screen and any
+   castle card are closed): both boards move together so the next one's start
+   square lands where the exit was, your piece already in it. The finished board fades as it
+   leaves; the wave runs up the new one once it's in place. load() sets up the next board
+   without a wave; arrived() runs once it's in place. */
+function slideToNext(load, arrived) {
+  const from = goalAt;
+  const leaving = $("board").cloneNode(true);
+  leaving.removeAttribute("id");
+  leaving.className = "board-leaving";
+  leaving.setAttribute("aria-hidden", "true");
+  $("board-wrapper").prepend(leaving);
+  load();
+  const done = () => {
+    leaving.remove();
+    sliding = false;
+    // (a tutorial card in front plays it when it's closed)
+    if ($("intro-overlay").classList.contains("hidden") && !menuShown()) playWave();
+    if (arrived) arrived();
+  };
+  if (reduceMotion() || !from) return done();
+  sliding = true;
+  const [kr, kc] = kingPos();
+  const dy = (from[0] - kr) * (squares[1][0].sq.offsetTop - squares[0][0].sq.offsetTop);
+  const dx = (from[1] - kc) * (squares[0][1].sq.offsetLeft - squares[0][0].sq.offsetLeft);
+  const timing = { duration: 1000, easing: "cubic-bezier(0.45, 0, 0.25, 1)" };
+  leaving.animate(
+    [{ transform: "none", opacity: 1 }, { transform: `translate(${-dx}px, ${-dy}px)`, opacity: 0 }],
+    timing
+  );
+  $("board").animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], timing)
+    .finished.then(done, done);
+}
+
+// Numbered as on the All rooms page: "Room 12" (counting on through the castles), or
 // "Tutorial 3"
-const levelLabel = (i) => (LEVELS[i].tutorial ? `Tutorial ${LEVELS[i].num}` : `Puzzle ${LEVELS[i].num}`);
+const levelLabel = (i) => (LEVELS[i].tutorial ? `Tutorial ${LEVELS[i].num}` : `Room ${LEVELS[i].num}`);
 
 
 /* Tutorial intro: the piece being taught and one line about how it moves */
@@ -579,7 +697,7 @@ const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matche
 function showChapterOpened(n) {
   $("chapter-title").textContent = `${CHAPTERS[n].name} unlocked!`;
   // Gold in this chapter: its trophy points times the chapter number
-  $("chapter-points").textContent = `up to ${Rules.TROPHY_POINTS.gold * n} points each!`;
+  $("chapter-sub").innerHTML = `Harder rooms, bigger rewards—<em>up to ${Rules.TROPHY_POINTS.gold * n} points each!</em>`;
   toggleModal("chapter-overlay", true);
 }
 
@@ -603,6 +721,7 @@ function checkWin() {
     won = true;
     clearTimeout(hintTimer);
     stopWave();
+    if (zen()) return zenWin();
     const level = LEVELS[levelIndex];
     const fewest = level.par;
     const trophy = Rules.trophyFor(moveCount, fewest);
@@ -625,17 +744,13 @@ function checkWin() {
     $("result-moves").textContent = moveCount;
     $("result-moves-label").textContent = moveCount === 1 ? "move" : "moves";
     $("result-note").textContent =
-      moveCount <= fewest
-        ? "That's the fewest possible."
-        : showPar
-          ? `It can be done in ${fewest}.`
-          : "It can be done in fewer."; // Show fewest moves off: don't give the number away
+      moveCount <= fewest ? "That's the fewest possible." : `It can be done in ${fewest}.`;
     // Gold is the top result, so there's nothing to replay for
     $("try-again").classList.toggle("hidden", trophy === "gold");
     const showFinish = () => {
       renderMeter($("win-meter"), totalPoints(), totalBefore, trophy);
       // With nothing left to play, it takes you to all the puzzles instead
-      $("new-game").textContent = nextIndex() === undefined ? "All puzzles" : "Next puzzle";
+      $("new-game").textContent = tutorialEnds() ? "Main menu" : nextIndex() === undefined ? "All rooms" : "Next room";
       finishOverlay.classList.remove("hidden");
     };
     // A new chapter gets its own moment after the win screen, when you go on
@@ -666,7 +781,7 @@ function warm(to, from) {
 let history = [];
 
 function onSquare(r, c) {
-  if (won) return;
+  if (won || sliding) return;
   const next = Rules.applyMove(board, r, c);
   if (next) {
     // Where the piece went: the one other square that changed
@@ -720,19 +835,21 @@ function renderMeter(el, after, before = after, trophy = "") {
   void gain.offsetWidth; // restart the slide-in
   gain.style.transition = "";
   gain.style.width = `${(full - base) * 100}%`;
-  el.querySelector(".meter-total").textContent = after.toLocaleString("en-US");
+  // The win screen's "+12 points" says what the number is; the Rooms panel spells it out
+  el.querySelector(".meter-total").textContent =
+    after.toLocaleString("en-US") + (el.id === "win-meter" ? "" : after === 1 ? " point" : " points");
   // The win screen keeps it short (a lock and the target); the puzzle grid spells it out
   const target = to === null ? "" : to.toLocaleString("en-US");
   el.querySelector(".meter-next").innerHTML =
     to === null
-      ? "All chapters open"
+      ? "All castles open"
       : el.id === "win-meter"
       ? LOCK_SVG + target
-      : `Next chapter: ${target}`;
+      : `Next castle: ${target}`;
   el.setAttribute(
     "aria-label",
     to === null
-      ? `${after} points, all chapters open`
+      ? `${after} points, all castles open`
       : `${after} points, ${CHAPTERS[next].name} opens at ${to}`
   );
 }
@@ -754,9 +871,12 @@ const TROPHY_SVG =
 function renderPuzzles() {
   const list = $("puzzles-list");
   list.innerHTML = "";
-  renderMeter($("grid-meter"), totalPoints());
+  // In the tutorial, just its rooms (no points); in Quest, its castles
+  const tutorial = inTutorial();
+  $("grid-meter").classList.toggle("hidden", tutorial);
+  if (!tutorial) renderMeter($("grid-meter"), totalPoints());
   CHAPTERS.forEach(({ start, end, name }, n) => {
-    if (end === start) return; // a build without a tutorial
+    if ((n === 0) !== tutorial) return;
     // Header: name, plus a lock and the total that opens it for locked chapters
     const title = document.createElement("div");
     title.className = "chapter-title";
@@ -782,7 +902,7 @@ function renderPuzzles() {
       num.textContent = level.num;
       tile.appendChild(num);
 
-      let label = `${level.tutorial ? "Tutorial" : "Puzzle"} ${level.num}`;
+      let label = `${level.tutorial ? "Tutorial" : "Room"} ${level.num}`;
       if (!isUnlocked(i)) {
         tile.classList.add("locked");
         tile.disabled = true;
@@ -816,7 +936,7 @@ function openPuzzles() {
 function pickPuzzle(i) {
   toggleModal("puzzles-overlay", false);
   if (i === levelIndex && !won) return; // already playing it
-  confirmThen("Leave this puzzle?", () => loadLevel(i));
+  confirmThen("Leave this room?", () => loadLevel(i));
 }
 
 $("puzzles-close").addEventListener("click", () =>
@@ -844,24 +964,159 @@ try {
   document.body.classList.add("halo-pulse");
 } catch (e) {}
 
-applySettings();
-loadLevel(levelIndex);
+/* =========================
+   Zen mode: an endless climb through generated boards (build/zen.js), no scores
+   ========================= */
+// step counts every board served, solved or skipped. The boards repeat after the last one,
+// reshuffled on each pass and mirrored left to right on every other pass. Rooms count solves;
+// every ZEN_MILESTONE rooms gets a moment.
+const ZEN_KEYS = ["zenStep", "zenSolved"];
+const ZEN_MILESTONE = 25;
+const zenSaved = (k) => parseInt(localStorage.getItem(k), 10) || 0;
+let zenStep = zenSaved("zenStep");
+let zenSolved = zenSaved("zenSolved");
+let zenLevel = null; // the board being played: { board, par }
 
-/* Loading screen: shows your piece (king or queen) in the exit, then fades into the game.
-   A tap skips it. */
-(function splash() {
-  const el = $("splash");
-  $("splash-piece").textContent = pieceSymbols[playAs];
-  $("splash-version").textContent = window.APP_VERSION || "";
-  const hide = () => {
-    if (el.classList.contains("gone")) return;
-    el.classList.add("gone");
-    if ($("intro-overlay").classList.contains("hidden")) playWave();
-    setTimeout(() => el.remove(), 600);
+function saveZen() {
+  localStorage.setItem("zenStep", zenStep);
+  localStorage.setItem("zenSolved", zenSolved);
+}
+
+const mirrorBoard = (b) => b.match(/.{3}/g).map((row) => [...row].reverse().join("")).join("");
+
+// The first pass is the generated order (a warm-up, then mixed); later passes are shuffled the
+// same way every time, never two of the hardest in a row
+const zenOrders = [];
+function zenOrder(pass) {
+  if (zenOrders[pass]) return zenOrders[pass];
+  const order = ZEN.map((_, i) => i);
+  if (pass > 0) {
+    let seed = pass * 7919;
+    const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+    // Swap the second of a hard pair with an easier board between two easier ones
+    const hard = (k) => k >= 0 && k < order.length && ZEN[order[k]][1] >= ZEN_HARD;
+    for (let i = 1; i < order.length; i++) {
+      if (!hard(i) || !hard(i - 1)) continue;
+      const j = order.findIndex((_, k) => !hard(k) && !hard(k - 1) && !hard(k + 1) && Math.abs(k - i) > 1);
+      if (j >= 0) [order[i], order[j]] = [order[j], order[i]];
+    }
+  }
+  return (zenOrders[pass] = order);
+}
+
+function zenBoardAt(step) {
+  const pass = Math.floor(step / ZEN.length);
+  const [board, par] = ZEN[zenOrder(pass)[step % ZEN.length]];
+  return { board: pass % 2 ? mirrorBoard(board) : board, par };
+}
+
+const roomLabel = () => `Room ${zenSolved + 1}`;
+
+function loadZen(wave = true) {
+  zenLevel = zenBoardAt(zenStep);
+  $("puzzle-number").textContent = roomLabel();
+  startBoard(zenLevel.board);
+  if (wave && !menuShown()) playWave();
+}
+
+// The bottom label flashes like the move counter: "Fewest possible" first when you matched it
+function flashLabel(text) {
+  const el = $("puzzle-number");
+  el.textContent = text;
+  el.classList.add("flash");
+  clearTimeout(flashLabel.t);
+  flashLabel.t = setTimeout(() => el.classList.remove("flash"), 400);
+}
+
+function zenWin() {
+  zenSolved++;
+  zenStep++;
+  saveZen();
+  const fewest = moveCount <= zenLevel.par;
+  const milestone = zenSolved % ZEN_MILESTONE === 0 ? zenSolved : 0;
+  if (fewest) flashLabel("Fewest possible");
+  // A moment in the exit, then on up
+  setTimeout(() => zenScroll(fewest, milestone), reduceMotion() ? 200 : 450);
+}
+
+function zenSkip() {
+  if (sliding) return;
+  zenStep++;
+  saveZen();
+  zenScroll(false, 0);
+}
+
+// On to the next room (see slideToNext): "Fewest possible" first when you matched it
+function zenScroll(fewest, milestone) {
+  if (!zen() || menuShown()) return; // left for the main menu in the meantime
+  slideToNext(
+    () => {
+      loadZen(false);
+      $("puzzle-number").textContent = fewest ? "Fewest possible" : roomLabel();
+      if (milestone) showMilestone(milestone);
+    },
+    () => setTimeout(() => flashLabel(roomLabel()), fewest ? 700 : 0)
+  );
+}
+
+// Every 25 rooms: the count glows in the middle of the screen for a moment; nothing to dismiss
+function showMilestone(n) {
+  const el = $("zen-milestone");
+  el.textContent = `${n} rooms`;
+  el.classList.remove("show");
+  void el.offsetWidth;
+  el.classList.add("show");
+}
+
+/* =========================
+   Main menu: your piece rising into the exit, the name, the two modes and Settings. Picking a
+   mode fades it into the game; Main menu in the game's menu brings it back.
+   ========================= */
+function refreshMainMenu() {
+  // Quest and Zen open once the tutorial's done: until then, locked, with a lock on the button
+  const done = tutorialDone();
+  const played = LEVELS.some((l, i) => !l.tutorial && isDone(i));
+  const label = (el, text) => {
+    el.disabled = !done;
+    el.innerHTML = (done ? "" : LOCK_SVG) + text;
+    el.setAttribute("aria-label", done ? text : `${text}, locked until you finish the tutorial`);
   };
-  const timer = setTimeout(hide, reduceMotion() ? 600 : 1600);
-  el.addEventListener("click", () => {
-    clearTimeout(timer);
-    hide();
-  });
-})();
+  label($("splash-challenge"), played ? "Continue" : "Quest");
+  label($("splash-zen"), "Zen");
+  // New players start with the tutorial; after it, it moves below the modes, for replays
+  $("splash-tutorial").classList.toggle("secondary", done);
+  $("splash-tutorial").style.order = done ? 3 : 0;
+}
+
+function showMainMenu() {
+  clearTimeout(hintTimer);
+  stopWave();
+  finishOverlay.classList.add("hidden");
+  document.body.dataset.mode = "menu";
+  refreshMainMenu();
+  $("splash").classList.remove("gone");
+}
+
+// m: "tutorial", "quest" or "zen"
+function enterMode(m) {
+  mode = m === "zen" ? "zen" : "challenge";
+  $("splash").classList.add("gone");
+  if (zen()) {
+    document.body.dataset.mode = "zen";
+    syncHintMode();
+    loadZen();
+  } else loadLevel(m === "tutorial" ? tutorialStart() : questStart());
+}
+
+$("splash-version").textContent = window.APP_VERSION || "";
+$("splash-tutorial").addEventListener("click", () => enterMode("tutorial"));
+$("splash-challenge").addEventListener("click", () => enterMode("quest"));
+$("splash-zen").addEventListener("click", () => enterMode("zen"));
+
+applySettings();
+document.body.dataset.mode = "menu";
+refreshMainMenu();
