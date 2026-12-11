@@ -583,11 +583,17 @@ function skipIndex() {
   return open.find((i) => !isDone(i)) ?? open.find(notGold);
 }
 
-// The tutorial's last room goes back to the main menu, where Quest and Zen are now open
+// The tutorial's last room: the first time through, on into Quest's first room; replays go
+// back to the main menu
 const tutorialEnds = () => inTutorial() && !LEVELS[levelIndex + 1]?.tutorial;
+let tutorialJustFinished = false; // set by the win that finished the tutorial for the first time
 
 function nextLevel() {
-  if (tutorialEnds()) return showMainMenu();
+  if (tutorialEnds()) {
+    if (!tutorialJustFinished) return showMainMenu();
+    tutorialJustFinished = false;
+    return loadLevel(questStart());
+  }
   const next = nextIndex();
   if (next === undefined) openPuzzles();
   // Quest rooms slide in; tutorial rooms, whose shapes differ, just appear with their card
@@ -748,6 +754,7 @@ function checkWin() {
     const trophy = Rules.trophyFor(moveCount, fewest);
     const openBefore = CHAPTERS.map((_, n) => isChapterOpen(n));
     const zenBefore = zenOpen();
+    const tutorialBefore = tutorialDone();
     const totalBefore = totalPoints();
     const before = levelPoints(levelIndex);
 
@@ -772,9 +779,12 @@ function checkWin() {
     const showFinish = () => {
       renderMeter($("win-meter"), totalPoints(), totalBefore, trophy);
       // With nothing left to play, it takes you to all the puzzles instead
-      $("new-game").textContent = tutorialEnds() ? "Main menu" : nextIndex() === undefined ? "All rooms" : "Next room";
+      $("new-game").textContent = tutorialEnds()
+        ? tutorialJustFinished ? "Next room" : "Main menu"
+        : nextIndex() === undefined ? "All rooms" : "Next room";
       finishOverlay.classList.remove("hidden");
     };
+    tutorialJustFinished = !tutorialBefore && tutorialDone();
     // Zen or a new castle gets its own moment after the win screen, when you go on
     toAnnounce = [];
     if (!zenBefore && zenOpen()) {
@@ -1101,11 +1111,11 @@ function showMilestone(n) {
    mode fades it into the game; Main menu in the game's menu brings it back.
    ========================= */
 function refreshMainMenu() {
-  // One button to start with: Play, which runs the tutorial and then Quest (Continue once
-  // you've solved a room). Zen appears once it's unlocked, and the tutorial, in grey for
-  // replays, once it's done.
+  // One button to start with: Start Quest, which runs the tutorial and then Quest (Continue
+  // Quest once you've solved a room). Zen appears once it's unlocked, and the tutorial, in
+  // grey for replays, once it's done.
   const started = LEVELS.some((l, i) => isDone(i));
-  $("splash-challenge").textContent = started ? "Continue" : "Play";
+  $("splash-challenge").textContent = started ? "Continue Quest" : "Start Quest";
   $("splash-zen").classList.toggle("hidden", !zenOpen());
   $("splash-tutorial").classList.toggle("hidden", !tutorialDone());
 }
