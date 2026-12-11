@@ -64,7 +64,10 @@ let levelIndex = Math.max(0, indexOfId(localStorage.getItem("levelId")));
 const isDone = (i) => best[LEVELS[i].id] !== undefined;
 const levelPoints = (i) =>
   LEVELS[i].tutorial ? 0 : Rules.pointsFor(best[LEVELS[i].id], LEVELS[i].par, LEVELS[i].chapter);
-const tutorialDone = () => LEVELS.every((l, i) => !l.tutorial || isDone(i));
+// Players who solved a numbered puzzle got through the tutorial already, even if it has since
+// gained new puzzles they haven't seen
+const tutorialDone = () =>
+  LEVELS.every((l, i) => !l.tutorial || isDone(i)) || LEVELS.some((l, i) => !l.tutorial && isDone(i));
 const chapterSize = (n) => CHAPTERS[n].end - CHAPTERS[n].start;
 
 function totalPoints() {
@@ -305,11 +308,9 @@ document.addEventListener("pointerdown", resetIdle);
 const toggleModal = (id, show) => $(id).classList.toggle("hidden", !show);
 
 $("menu-btn").addEventListener("click", () => {
-  // Skipping and picking puzzles open once the tutorial is done (shown greyed out until then);
-  // after that, Skip is hidden when there's nowhere to skip to
-  const open = tutorialDone();
-  $("menu-skip").disabled = $("menu-puzzles").disabled = !open;
-  $("menu-skip").classList.toggle("hidden", open && skipIndex() === undefined);
+  // Skip is hidden when there's nowhere to skip to (in the tutorial it goes to the next unfinished
+  // tutorial puzzle; All puzzles shows Chapter 1 opens when you finish the tutorial)
+  $("menu-skip").classList.toggle("hidden", skipIndex() === undefined);
   toggleModal("menu-sheet", true);
 });
 $("menu-close").addEventListener("click", () => toggleModal("menu-sheet", false));
