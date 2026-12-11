@@ -214,34 +214,6 @@ body.halo-pulse .splash-piece {
   margin: 0 0 12px;
 }
 
-/* Quest and Zen before the tutorial's done: greyed out like locked menu items, with a lock */
-.splash-buttons .btn:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-.splash-buttons .btn svg {
-  width: 18px;
-  height: 18px;
-  margin-right: 6px;
-  vertical-align: -3px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-/* Their order; the tutorial's is set by game.js (first, then third once it's done) */
-#splash-challenge {
-  order: 1;
-}
-
-#splash-zen {
-  order: 2;
-}
-
-
 .splash-title .exit-word {
   color: var(--teal);
   text-shadow: 0 0 24px rgba(29, 233, 182, 0.6);

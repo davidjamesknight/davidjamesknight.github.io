@@ -16,12 +16,11 @@
       <div class="splash-door" aria-hidden="true"><span class="splash-piece door-piece">♔</span></div>
       <h1 class="splash-title"><span class="exit-word">Exit</span>Quest</h1>
       <div class="splash-buttons">
-        <!-- Labels and locks filled in by game.js (refreshMainMenu); the tutorial leads until
-             it's done, then moves below the modes. No Settings here: they're per mode, in
-             each mode's menu. -->
-        <button id="splash-tutorial" class="btn">Tutorial</button>
-        <button id="splash-challenge" class="btn">Quest</button>
-        <button id="splash-zen" class="btn">Zen</button>
+        <!-- Shown and labelled by game.js (refreshMainMenu). No Settings here: they're per
+             mode, in each mode's menu. -->
+        <button id="splash-challenge" class="btn">Play</button>
+        <button id="splash-zen" class="btn hidden">Zen</button>
+        <button id="splash-tutorial" class="btn secondary hidden">Tutorial</button>
       </div>
       <!-- Which version this is (build/version.js, stamped by tools/stamp_version.sh) -->
       <div class="splash-version" id="splash-version"></div>

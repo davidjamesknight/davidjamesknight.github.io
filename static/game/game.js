@@ -78,6 +78,11 @@ const tutorialDone = () =>
   LEVELS.every((l, i) => !l.tutorial || isDone(i)) ||
   LEVELS.some((l, i) => !l.tutorial && isDone(i)) ||
   localStorage.getItem("tutorialPassed") === "true";
+// Zen opens once you've solved a few Quest rooms ("zenUnlocked" keeps it open after a Quest reset)
+const ZEN_OPENS_AT = 5;
+const zenOpen = () =>
+  localStorage.getItem("zenUnlocked") === "true" ||
+  LEVELS.filter((l, i) => !l.tutorial && isDone(i)).length >= ZEN_OPENS_AT;
 const chapterSize = (n) => CHAPTERS[n].end - CHAPTERS[n].start;
 
 function totalPoints() {
@@ -362,7 +367,7 @@ function syncResetSetting() {
   $("reset-progress").textContent = zen() ? "Reset Zen progress" : "Reset Quest progress";
   $("reset-note").textContent = zen()
     ? "Starts Zen over from room 1."
-    : "Erases your trophies and points, and closes every castle but the first.";
+    : "Erases your trophies and points, and closes every castle but the first. Zen stays open.";
 }
 
 $("reset-progress").addEventListener("click", () =>
@@ -380,6 +385,7 @@ $("reset-progress").addEventListener("click", () =>
         "Reset Quest progress?",
         () => {
           if (tutorialDone()) localStorage.setItem("tutorialPassed", "true");
+          if (zenOpen()) localStorage.setItem("zenUnlocked", "true");
           LEVELS.forEach((l) => !l.tutorial && delete best[l.id]);
           localStorage.setItem("best", JSON.stringify(best));
           localStorage.removeItem("levelId");
@@ -701,8 +707,23 @@ function showChapterOpened(n) {
   toggleModal("chapter-overlay", true);
 }
 
-let afterChapter = null; // loads the next puzzle once the chapter modal is closed
-let chapterToAnnounce = 0; // a chapter your last win opened, announced at Next puzzle
+// Unlocks (Zen, a castle) your last win brought: each gets its own card after the win screen,
+// once you go on, then the next room
+let toAnnounce = [];
+let afterChapter = null; // what happens once the card is closed
+
+function announceNext() {
+  const show = toAnnounce.shift();
+  if (!show) return nextLevel();
+  afterChapter = announceNext;
+  show();
+}
+
+function showZenOpened() {
+  $("chapter-title").textContent = "Zen mode unlocked!";
+  $("chapter-sub").textContent = "Want a more casual experience? Select Zen mode at the main menu.";
+  toggleModal("chapter-overlay", true);
+}
 function closeChapterOpened() {
   toggleModal("chapter-overlay", false);
   const next = afterChapter;
@@ -726,6 +747,7 @@ function checkWin() {
     const fewest = level.par;
     const trophy = Rules.trophyFor(moveCount, fewest);
     const openBefore = CHAPTERS.map((_, n) => isChapterOpen(n));
+    const zenBefore = zenOpen();
     const totalBefore = totalPoints();
     const before = levelPoints(levelIndex);
 
@@ -753,8 +775,13 @@ function checkWin() {
       $("new-game").textContent = tutorialEnds() ? "Main menu" : nextIndex() === undefined ? "All rooms" : "Next room";
       finishOverlay.classList.remove("hidden");
     };
-    // A new chapter gets its own moment after the win screen, when you go on
-    if (opened > 0) chapterToAnnounce = opened;
+    // Zen or a new castle gets its own moment after the win screen, when you go on
+    toAnnounce = [];
+    if (!zenBefore && zenOpen()) {
+      localStorage.setItem("zenUnlocked", "true");
+      toAnnounce.push(showZenOpened);
+    }
+    if (opened > 0) toAnnounce.push(() => showChapterOpened(opened));
     showFinish();
   }
 }
@@ -945,11 +972,8 @@ $("puzzles-close").addEventListener("click", () =>
 
 $("try-again").addEventListener("click", restartLevel);
 $("new-game").addEventListener("click", () => {
-  if (!chapterToAnnounce) return nextLevel();
-  finishOverlay.classList.add("hidden");
-  afterChapter = nextLevel;
-  showChapterOpened(chapterToAnnounce);
-  chapterToAnnounce = 0;
+  if (toAnnounce.length) finishOverlay.classList.add("hidden");
+  announceNext();
 });
 
 // Piece halos pulse via an animated custom property, which needs registering.
@@ -1077,19 +1101,13 @@ function showMilestone(n) {
    mode fades it into the game; Main menu in the game's menu brings it back.
    ========================= */
 function refreshMainMenu() {
-  // Quest and Zen open once the tutorial's done: until then, locked, with a lock on the button
-  const done = tutorialDone();
-  const played = LEVELS.some((l, i) => !l.tutorial && isDone(i));
-  const label = (el, text) => {
-    el.disabled = !done;
-    el.innerHTML = (done ? "" : LOCK_SVG) + text;
-    el.setAttribute("aria-label", done ? text : `${text}, locked until you finish the tutorial`);
-  };
-  label($("splash-challenge"), played ? "Continue" : "Quest");
-  label($("splash-zen"), "Zen");
-  // New players start with the tutorial; after it, it moves below the modes, for replays
-  $("splash-tutorial").classList.toggle("secondary", done);
-  $("splash-tutorial").style.order = done ? 3 : 0;
+  // One button to start with: Play, which runs the tutorial and then Quest (Continue once
+  // you've solved a room). Zen appears once it's unlocked, and the tutorial, in grey for
+  // replays, once it's done.
+  const started = LEVELS.some((l, i) => isDone(i));
+  $("splash-challenge").textContent = started ? "Continue" : "Play";
+  $("splash-zen").classList.toggle("hidden", !zenOpen());
+  $("splash-tutorial").classList.toggle("hidden", !tutorialDone());
 }
 
 function showMainMenu() {
@@ -1114,7 +1132,7 @@ function enterMode(m) {
 
 $("splash-version").textContent = window.APP_VERSION || "";
 $("splash-tutorial").addEventListener("click", () => enterMode("tutorial"));
-$("splash-challenge").addEventListener("click", () => enterMode("quest"));
+$("splash-challenge").addEventListener("click", () => enterMode(tutorialDone() ? "quest" : "tutorial"));
 $("splash-zen").addEventListener("click", () => enterMode("zen"));
 
 applySettings();
