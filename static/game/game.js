@@ -364,7 +364,7 @@ function confirmThen(title, action) {
 /* Reset progress: just the mode you're in (there's none in the tutorial). Quest keeps your
    tutorial results, so Quest and Zen stay open; either way you're back on the main menu. */
 function syncResetSetting() {
-  $("reset-progress").textContent = zen() ? "Reset Zen progress" : "Reset Quest progress";
+  $("reset-progress").textContent = zen() ? "Reset Zen progress" : "Reset progress";
   $("reset-note").textContent = zen()
     ? "Starts Zen over from room 1."
     : "Erases your trophies and points, and closes every castle but the first. Zen stays open.";
@@ -382,7 +382,7 @@ $("reset-progress").addEventListener("click", () =>
         "Reset"
       )
     : ask(
-        "Reset Quest progress?",
+        "Reset progress?",
         () => {
           if (tutorialDone()) localStorage.setItem("tutorialPassed", "true");
           if (zenOpen()) localStorage.setItem("zenUnlocked", "true");
@@ -1111,11 +1111,11 @@ function showMilestone(n) {
    mode fades it into the game; Main menu in the game's menu brings it back.
    ========================= */
 function refreshMainMenu() {
-  // One button to start with: Start Quest, which runs the tutorial and then Quest (Continue
-  // Quest once you've solved a room). Zen appears once it's unlocked, and the tutorial, in
-  // grey for replays, once it's done.
+  // One button to start with: Play, which runs the tutorial and then the main game (Continue
+  // once you've solved a room). Zen appears once it's unlocked, and the tutorial, in grey for
+  // replays, once it's done.
   const started = LEVELS.some((l, i) => isDone(i));
-  $("splash-challenge").textContent = started ? "Continue Quest" : "Start Quest";
+  $("splash-challenge").textContent = started ? "Continue" : "Play";
   $("splash-zen").classList.toggle("hidden", !zenOpen());
   $("splash-tutorial").classList.toggle("hidden", !tutorialDone());
 }

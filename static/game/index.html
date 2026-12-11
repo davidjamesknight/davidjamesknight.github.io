@@ -18,7 +18,7 @@
       <div class="splash-buttons">
         <!-- Shown and labelled by game.js (refreshMainMenu). No Settings here: they're per
              mode, in each mode's menu. -->
-        <button id="splash-challenge" class="btn">Start Quest</button>
+        <button id="splash-challenge" class="btn">Play</button>
         <button id="splash-zen" class="btn hidden">Zen</button>
         <button id="splash-tutorial" class="btn secondary hidden">Tutorial</button>
       </div>
@@ -148,7 +148,7 @@
           <!-- Last and set apart, so it isn't tapped by accident; always asks first -->
           <div class="setting-reset not-tutorial">
             <!-- Wording for the mode you're in, from game.js (syncResetSetting) -->
-            <button id="reset-progress" class="text-btn">Reset Quest progress</button>
+            <button id="reset-progress" class="text-btn">Reset progress</button>
             <p class="setting-description" id="reset-note"></p>
           </div>
         </div>
@@ -238,7 +238,7 @@
           <ul>
             <li>Tap <span class="control-text">Restart room</span> in the menu to start over.</li>
             <li>Tap <span class="control-text">Skip room</span> in the menu and come back to it any time.</li>
-            <li>In Quest mode, pick any unlocked room from <span class="control-text">All rooms</span>.</li>
+            <li class="not-zen">Pick any unlocked room from <span class="control-text">All rooms</span>.</li>
           </ul>
         </div>
         <button id="rules-got-it-btn" class="btn">Got it!</button>
