@@ -19,7 +19,7 @@
         <!-- Shown and labelled by game.js (refreshMainMenu). No Settings here: they're per
              mode, in each mode's menu. -->
         <button id="splash-challenge" class="btn">Play</button>
-        <button id="splash-zen" class="btn hidden">Zen</button>
+        <button id="splash-zen" class="btn outline hidden">Zen</button>
         <button id="splash-tutorial" class="btn secondary hidden">Tutorial</button>
       </div>
       <!-- Which version this is (build/version.js, stamped by tools/stamp_version.sh) -->
@@ -171,8 +171,10 @@
           <div class="meter-track"><div class="meter-fill"></div><div class="meter-gain"></div></div>
           <div class="meter-caption"><span class="meter-total"></span><span class="meter-next"></span></div>
         </div>
-        <button id="new-game" class="btn">Next room</button>
-        <button id="try-again" class="btn">Try again</button>
+        <div class="btn-stack">
+          <button id="new-game" class="btn">Next room</button>
+          <button id="try-again" class="btn outline">Try again</button>
+        </div>
       </div>
     </div>
 

@@ -267,19 +267,17 @@ function kingPos() {
   return Rules.kingPos(board);
 }
 
-function kingRow() {
-  return kingPos()[0];
-}
-
-/* One-shot wave of light that travels up from the king's row */
+/* One-shot wave of light that travels up from the bottom row, wherever the king is
+   (the lowest row with any floor: short rooms have only gaps below that) */
 function playWave() {
-  const kr = kingRow();
-  for (let r = kr; r >= 0; r--) {
+  let bottom = boardRows - 1;
+  while (board[bottom].every((type) => type === "gap")) bottom--;
+  for (let r = bottom; r >= 0; r--) {
     for (let c = 0; c < boardCols; c++) {
       const sq = squares[r][c].sq;
       sq.classList.remove("wave");
       void sq.offsetWidth; // restart the animation
-      sq.style.animationDelay = `${(kr - r) * 0.12}s`;
+      sq.style.animationDelay = `${(bottom - r) * 0.12}s`;
       sq.classList.add("wave");
     }
   }
