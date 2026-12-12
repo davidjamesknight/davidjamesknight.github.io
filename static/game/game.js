@@ -727,7 +727,8 @@ function announceNext() {
 
 function showZenOpened() {
   $("chapter-title").textContent = "Zen mode unlocked!";
-  $("chapter-sub").textContent = "Want a more casual experience? Select Zen mode at the main menu.";
+  $("chapter-sub").innerHTML =
+    'No points, no pressure. Select <span class="control-text">Zen</span> at the main menu whenever you want a more casual experience.';
   toggleModal("chapter-overlay", true);
 }
 function closeChapterOpened() {
@@ -1057,7 +1058,7 @@ function loadZen(wave = true) {
   if (wave && !menuShown()) playWave();
 }
 
-// The bottom label flashes like the move counter: "Fewest possible" first when you matched it
+// The bottom label flashes like the move counter when the next room arrives
 function flashLabel(text) {
   const el = $("puzzle-number");
   el.textContent = text;
@@ -1070,30 +1071,28 @@ function zenWin() {
   zenSolved++;
   zenStep++;
   saveZen();
-  const fewest = moveCount <= zenLevel.par;
   const milestone = zenSolved % ZEN_MILESTONE === 0 ? zenSolved : 0;
-  if (fewest) flashLabel("Fewest possible");
-  // A moment in the exit, then on up
-  setTimeout(() => zenScroll(fewest, milestone), reduceMotion() ? 200 : 450);
+  // A moment in the exit, then on up (Zen says nothing about your move count)
+  setTimeout(() => zenScroll(milestone), reduceMotion() ? 200 : 450);
 }
 
 function zenSkip() {
   if (sliding) return;
   zenStep++;
   saveZen();
-  zenScroll(false, 0);
+  zenScroll(0);
 }
 
-// On to the next room (see slideToNext): "Fewest possible" first when you matched it
-function zenScroll(fewest, milestone) {
+// On to the next room (see slideToNext)
+function zenScroll(milestone) {
   if (!zen() || menuShown()) return; // left for the main menu in the meantime
   slideToNext(
     () => {
       loadZen(false);
-      $("puzzle-number").textContent = fewest ? "Fewest possible" : roomLabel();
+      $("puzzle-number").textContent = roomLabel();
       if (milestone) showMilestone(milestone);
     },
-    () => setTimeout(() => flashLabel(roomLabel()), fewest ? 700 : 0)
+    () => flashLabel(roomLabel())
   );
 }
 
