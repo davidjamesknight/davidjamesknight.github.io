@@ -30,9 +30,10 @@ let won = false;
 
 /* Modes, picked on the main menu each time: the tutorial, Quest (the numbered rooms, with
    trophies and points; both "challenge" here) or Zen (an endless run of generated boards, no
-   scores). body[data-mode] is "tutorial", "quest", "zen", or "menu" while the main menu is up. */
+   trophies). body[data-mode] is "tutorial", "quest", "zen", or "menu" while the main menu is up. */
 let mode = "challenge"; // the tutorial and Quest; body[data-mode] tells them apart
 let sliding = false; // on the way to the next room: no moves until it lands
+let endSlide = null; // cuts a slide short (see slideToNext)
 const zen = () => mode === "zen";
 const menuShown = () => !$("splash").classList.contains("gone");
 
@@ -78,15 +79,28 @@ const tutorialDone = () =>
   LEVELS.every((l, i) => !l.tutorial || isDone(i)) ||
   LEVELS.some((l, i) => !l.tutorial && isDone(i)) ||
   localStorage.getItem("tutorialPassed") === "true";
-// Zen opens once you've solved a few Quest rooms ("zenUnlocked" keeps it open after a Quest reset)
-const ZEN_OPENS_AT = 5;
-const zenOpen = () =>
-  localStorage.getItem("zenUnlocked") === "true" ||
-  LEVELS.filter((l, i) => !l.tutorial && isDone(i)).length >= ZEN_OPENS_AT;
+// The highest castle you've finished: every room solved, with any trophy (0: none yet)
+const finishedCastle = () =>
+  CHAPTERS.reduce((top, ch, n) => {
+    for (let i = ch.start; i < ch.end; i++) if (!isDone(i)) return top;
+    return n;
+  }, 0);
+// Zen opens the first time you finish a castle. "zenUnlocked" keeps it open after a reset, and
+// for anyone who played it when it opened sooner.
+if (localStorage.getItem("zenStep") !== null) localStorage.setItem("zenUnlocked", "true");
+const zenOpen = () => localStorage.getItem("zenUnlocked") === "true" || finishedCastle() > 0;
 const chapterSize = (n) => CHAPTERS[n].end - CHAPTERS[n].start;
 
+// Zen rooms earn a little too, so nobody is stuck for good at a castle they can't win enough
+// trophies for: this many points times the highest castle you've finished, which is half a
+// bronze there. (Not the highest open: Zen could then raise its own pay, and stand in for
+// playing the castles.) Kept as a running total ("zenPoints").
+const ZEN_POINTS = 5;
+let zenPoints = parseInt(localStorage.getItem("zenPoints"), 10) || 0;
+const zenPay = () => ZEN_POINTS * Math.max(1, finishedCastle());
+
 function totalPoints() {
-  let total = 0;
+  let total = zenPoints;
   for (let i = 0; i < LEVELS.length; i++) total += levelPoints(i);
   return total;
 }
@@ -364,8 +378,9 @@ function confirmThen(title, action) {
 function syncResetSetting() {
   $("reset-progress").textContent = zen() ? "Reset Zen progress" : "Reset progress";
   $("reset-note").textContent = zen()
-    ? "Starts Zen over from room 1."
-    : "Erases your trophies and points, and closes every castle but the first. Zen stays open.";
+    ? "Starts Zen over from room 1. You keep your points."
+    : "Erases your trophies and points, and closes every castle but the first." +
+      (zenOpen() ? " Zen stays open." : "");
 }
 
 $("reset-progress").addEventListener("click", () =>
@@ -387,6 +402,8 @@ $("reset-progress").addEventListener("click", () =>
           LEVELS.forEach((l) => !l.tutorial && delete best[l.id]);
           localStorage.setItem("best", JSON.stringify(best));
           localStorage.removeItem("levelId");
+          localStorage.removeItem("replayNote");
+          localStorage.removeItem("zenPoints");
           location.reload();
         },
         "Your trophies, points and castles will be lost. This can't be undone.",
@@ -411,7 +428,7 @@ $("menu-restart").addEventListener("click", () => {
 });
 $("menu-skip").addEventListener("click", () => {
   toggleModal("menu-sheet", false);
-  confirmThen("Skip this room?", () => (zen() ? zenSkip() : loadLevel(skipIndex())));
+  confirmThen("Skip this room?", () => (zen() ? zenSkip() : skipRoom()));
 });
 $("menu-main").addEventListener("click", () => {
   toggleModal("menu-sheet", false);
@@ -528,6 +545,7 @@ function loadLevel(index, showIntro = true, wave = true) {
 
 // Sets up a fresh try at a board (either mode)
 function startBoard(str) {
+  if (endSlide) endSlide(); // a fresh board is always playable, even mid-slide
   board = Rules.parseBoard(str);
   if (Rules.rows(board) !== boardRows || Rules.cols(board) !== boardCols)
     buildSquares(Rules.rows(board), Rules.cols(board));
@@ -541,24 +559,26 @@ function startBoard(str) {
   resetIdle();
 }
 
-const restartLevel = () => (zen() ? !sliding && loadZen() : loadLevel(levelIndex, false));
+const restartLevel = () => (zen() ? loadZen() : loadLevel(levelIndex, false));
 
-/* Next puzzle: the one after this, in order, even when replaying earlier puzzles. If that
-   one's locked (or this was the last), the next open puzzle you haven't finished (going on
-   through the chapters and round to puzzle 1, never back into the tutorial); failing that,
-   the next open one without gold; failing that, the puzzle grid */
+// Nothing new to play: every unlocked room is solved (the next castle may still be locked)
+const allSolved = () => LEVELS.every((l, i) => l.tutorial || !isUnlocked(i) || isDone(i));
+
+/* Next room: the one after this, in order, even when replaying earlier rooms. If that one's
+   locked (or this was the last), the next unlocked room you haven't solved, going on through
+   the castles and round to room 1, never back into the tutorial. Once every unlocked room is
+   solved, the next one without gold instead; failing that, All rooms. */
 function nextIndex() {
   const after = levelIndex + 1;
   // In the tutorial: its next room (after its last, the main menu: see nextLevel)
   if (LEVELS[levelIndex].tutorial) return LEVELS[after]?.tutorial ? after : undefined;
-  if (after < LEVELS.length && isUnlocked(after)) return after;
   const order = [];
-  for (let i = levelIndex + 1; i < LEVELS.length; i++) order.push(i);
+  for (let i = after; i < LEVELS.length; i++) order.push(i);
   for (let i = FIRST_PUZZLE; i < levelIndex; i++) order.push(i);
-  return (
-    order.find((i) => isUnlocked(i) && !isDone(i)) ??
-    order.find((i) => isUnlocked(i) && levelPoints(i) < Rules.TROPHY_POINTS.gold)
-  );
+  if (allSolved())
+    return order.find((i) => isUnlocked(i) && levelPoints(i) < Rules.TROPHY_POINTS.gold * LEVELS[i].chapter);
+  if (after < LEVELS.length && isUnlocked(after)) return after;
+  return order.find((i) => isUnlocked(i) && !isDone(i));
 }
 
 /* Skip puzzle: somewhere you still have something to win, never a gold. Both steps go on
@@ -581,6 +601,43 @@ function skipIndex() {
   return open.find((i) => !isDone(i)) ?? open.find(notGold);
 }
 
+/* With no new rooms left, Skip room and Next room go round the ones you haven't won gold in.
+   A card says so first, once for each castle you reach ("replayNote": the next castle to
+   unlock when it last showed, or "all"); go() follows once it's closed. */
+let afterReplayNote = null;
+function replayNote(text, go) {
+  const locked = CHAPTERS.findIndex((_, n) => !isChapterOpen(n));
+  const reached = locked < 0 ? "all" : String(locked);
+  if (localStorage.getItem("replayNote") === reached) return go();
+  localStorage.setItem("replayNote", reached);
+  $("replay-text").innerHTML = text;
+  $("replay-goal").textContent =
+    "Beat your best to earn more points" + (locked < 0 ? "." : ` and unlock ${CHAPTERS[locked].name}.`);
+  // The other way to unlock it
+  $("replay-zen").classList.toggle("hidden", locked < 0 || !zenOpen());
+  afterReplayNote = go;
+  finishOverlay.classList.add("hidden");
+  toggleModal("replay-overlay", true);
+}
+
+$("replay-ok").addEventListener("click", () => {
+  toggleModal("replay-overlay", false);
+  const go = afterReplayNote;
+  afterReplayNote = null;
+  if (go) go();
+});
+
+// Skip room in the menu
+function skipRoom() {
+  const next = skipIndex();
+  const go = () => loadLevel(next);
+  if (inTutorial() || !isDone(next)) return go();
+  replayNote(
+    'You\'ve solved every other unlocked room. <span class="control-text">Skip room</span> will now take you to rooms where you haven\'t won gold.',
+    go
+  );
+}
+
 // The tutorial's last room: the first time through, on into Quest's first room; replays go
 // back to the main menu
 const tutorialEnds = () => inTutorial() && !LEVELS[levelIndex + 1]?.tutorial;
@@ -596,7 +653,12 @@ function nextLevel() {
   if (next === undefined) openPuzzles();
   // Quest rooms slide in; tutorial rooms, whose shapes differ, just appear with their card
   else if (inTutorial()) loadLevel(next);
-  else slideToNext(() => loadLevel(next, true, false));
+  else {
+    const go = () => slideToNext(() => loadLevel(next, true, false));
+    if (allSolved())
+      replayNote("You've solved every unlocked room. Next up are rooms where you haven't won gold.", go);
+    else go();
+  }
 }
 
 // Where the main menu's buttons start: Quest picks up where you left it (or the first open
@@ -617,7 +679,10 @@ function tutorialStart() {
    castle card are closed): both boards move together so the next one's start
    square lands where the exit was, your piece already in it. The finished board fades as it
    leaves; the wave runs up the new one once it's in place. load() sets up the next board
-   without a wave; arrived() runs once it's in place. */
+   without a wave; arrived() runs once it's in place. Moves wait for the slide, so it must
+   always end: a timer ends it if the browser never reports the animation finished, and so
+   does setting up any other board. */
+const SLIDE_MS = 1000;
 function slideToNext(load, arrived) {
   const from = goalAt;
   const leaving = $("board").cloneNode(true);
@@ -626,9 +691,17 @@ function slideToNext(load, arrived) {
   leaving.setAttribute("aria-hidden", "true");
   $("board-wrapper").prepend(leaving);
   load();
-  const done = () => {
-    leaving.remove();
+  let over = false;
+  const finish = () => {
+    if (over) return false;
+    over = true;
     sliding = false;
+    endSlide = null;
+    leaving.remove();
+    return true;
+  };
+  const done = () => {
+    if (!finish()) return;
     // (a tutorial card in front plays it when it's closed)
     if ($("intro-overlay").classList.contains("hidden") && !menuShown()) playWave();
     if (arrived) arrived();
@@ -638,13 +711,25 @@ function slideToNext(load, arrived) {
   const [kr, kc] = kingPos();
   const dy = (from[0] - kr) * (squares[1][0].sq.offsetTop - squares[0][0].sq.offsetTop);
   const dx = (from[1] - kc) * (squares[0][1].sq.offsetLeft - squares[0][0].sq.offsetLeft);
-  const timing = { duration: 1000, easing: "cubic-bezier(0.45, 0, 0.25, 1)" };
+  const timing = { duration: SLIDE_MS, easing: "cubic-bezier(0.45, 0, 0.25, 1)" };
   leaving.animate(
     [{ transform: "none", opacity: 1 }, { transform: `translate(${-dx}px, ${-dy}px)`, opacity: 0 }],
     timing
   );
-  $("board").animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], timing)
-    .finished.then(done, done);
+  const slide = $("board").animate(
+    [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
+    timing
+  );
+  endSlide = () => {
+    finish();
+    slide.cancel();
+  };
+  slide.finished.then(done, done);
+  setTimeout(() => {
+    if (over) return;
+    done();
+    slide.cancel();
+  }, SLIDE_MS + 300);
 }
 
 // Numbered as on the All rooms page: "Room 12" (counting on through the castles), or
@@ -704,7 +789,13 @@ const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matche
 
 /* Chapter opened: a celebration modal shown after the win screen, when you tap Next puzzle;
    the next puzzle follows once it's closed (the X, Got it! or the backdrop) */
-function showChapterOpened(n) {
+// go: in Zen, where points can open a castle too, what "Go to Castle 5" does; closing the card
+// any other way stays in Zen
+let chapterGo = null;
+function showChapterOpened(n, go = null) {
+  chapterGo = go;
+  $("chapter-ok").textContent = go ? `Go to ${CHAPTERS[n].name}` : "Got it!";
+  $("chapter-stay").classList.toggle("hidden", !go);
   $("chapter-title").textContent = `${CHAPTERS[n].name} unlocked!`;
   // Gold in this chapter: its trophy points times the chapter number
   $("chapter-sub").innerHTML = `Harder rooms, bigger rewards—<em>up to ${Rules.TROPHY_POINTS.gold * n} points each!</em>`;
@@ -724,9 +815,12 @@ function announceNext() {
 }
 
 function showZenOpened() {
+  chapterGo = null;
+  $("chapter-ok").textContent = "Got it!";
+  $("chapter-stay").classList.add("hidden");
   $("chapter-title").textContent = "Zen mode unlocked!";
   $("chapter-sub").innerHTML =
-    'No points, no pressure. Select <span class="control-text">Zen</span> at the main menu whenever you want a more casual experience.';
+    'No trophies, no pressure. Select <span class="control-text">Zen</span> at the main menu to play casually and earn a few extra points.';
   toggleModal("chapter-overlay", true);
 }
 function closeChapterOpened() {
@@ -737,7 +831,11 @@ function closeChapterOpened() {
 }
 
 $("chapter-close").addEventListener("click", closeChapterOpened);
-$("chapter-ok").addEventListener("click", closeChapterOpened);
+$("chapter-stay").addEventListener("click", closeChapterOpened);
+$("chapter-ok").addEventListener("click", () => {
+  if (chapterGo) afterChapter = chapterGo;
+  closeChapterOpened();
+});
 $("chapter-overlay").addEventListener("click", (e) => {
   if (e.target === $("chapter-overlay")) closeChapterOpened();
 });
@@ -998,7 +1096,8 @@ try {
 } catch (e) {}
 
 /* =========================
-   Zen mode: an endless climb through generated boards (build/zen.js), no scores
+   Zen mode: an endless climb through generated boards (build/zen.js), no trophies; each
+   room quietly earns a few points (ZEN_POINTS)
    ========================= */
 // step counts every board served, solved or skipped. The boards repeat after the last one,
 // reshuffled on each pass and mirrored left to right on every other pass. Rooms count solves;
@@ -1069,9 +1168,23 @@ function zenWin() {
   zenSolved++;
   zenStep++;
   saveZen();
+  const openBefore = CHAPTERS.map((_, n) => isChapterOpen(n));
+  zenPoints += zenPay();
+  localStorage.setItem("zenPoints", zenPoints);
+  const opened = CHAPTERS.findIndex((_, n) => !openBefore[n] && isChapterOpen(n));
   const milestone = zenSolved % ZEN_MILESTONE === 0 ? zenSolved : 0;
-  // A moment in the exit, then on up (Zen says nothing about your move count)
-  setTimeout(() => zenScroll(milestone), reduceMotion() ? 200 : 450);
+  // A moment in the exit, then on up (Zen says nothing about your moves or points, unless
+  // the points have just opened a castle)
+  setTimeout(() => {
+    if (opened < 0) return zenScroll(milestone);
+    if (!zen() || menuShown()) return; // left in the meantime
+    toggleModal("menu-sheet", false);
+    afterChapter = () => zenScroll(milestone);
+    showChapterOpened(opened, () => {
+      mode = "challenge";
+      loadLevel(CHAPTERS[opened].start);
+    });
+  }, reduceMotion() ? 200 : 450);
 }
 
 function zenSkip() {

@@ -76,6 +76,12 @@ body {
   background: var(--black);
   margin: 0;
   overflow: hidden;
+  /* Nothing is selectable (Safari needs the prefix): a long press on a piece would select it,
+     and the next tap would only clear the selection */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation; /* no double-tap zoom on quick taps */
 }
 
 button {
@@ -249,7 +255,6 @@ body.halo-pulse .splash-piece {
   left: calc(env(safe-area-inset-left, 0px) + var(--edge));
   min-width: var(--menu-size);
   text-align: center;
-  user-select: none;
 }
 
 body[data-menu-pos="tl"] #counter {
@@ -338,7 +343,6 @@ body[data-menu-pos$="l"] #menu-btn {
   white-space: nowrap;
   color: var(--grey-600);
   pointer-events: none;
-  user-select: none;
 }
 
 /* Zen mode: a new room (or "Fewest possible") flashes like the move counter */
@@ -526,7 +530,6 @@ body[data-menu-pos$="l"] #menu-btn {
   /* --halo is animated by haloPulse; dimmed pieces swap it for transparent */
   text-shadow: 0 0 40px var(--halo, var(--grey-600));
   transition: color 0.15s ease-out, text-shadow 0.15s ease-out;
-  user-select: none;
 }
 
 .piece.rook {
@@ -1123,6 +1126,7 @@ input:checked + .slider::before {
   margin: 8px 0;
   font-size: 18px;
   line-height: 1.4;
+  text-wrap: balance; /* no single word left on the last line */
 }
 
 /* Keep "up to 90 points each!" together when the line wraps */
@@ -1188,18 +1192,26 @@ body.halo-pulse .intro-piece.king {
   margin-top: 0;
 }
 
-#intro-text {
+#intro-text,
+.card-text {
   margin: 16px 0 4px;
   font-size: 18px;
   line-height: 1.45;
 }
 
-#intro-text p {
+#intro-text p,
+.card-text p {
   margin: 0;
 }
 
-#intro-text p + p {
+#intro-text p + p,
+.card-text p + p {
   margin-top: 0.6em;
+}
+
+/* Even lines, with no single word left on the last one */
+.card-text p {
+  text-wrap: balance;
 }
 
 /* =========================

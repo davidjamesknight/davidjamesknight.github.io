@@ -7,7 +7,7 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <title>ExitQuest</title>
-    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="style.css?v=0.16.1" />
   </head>
   <body data-menu-pos="tr">
     <!-- Main menu: your piece in the exit, the name, the two modes and Settings; fades into the
@@ -193,7 +193,10 @@
         </svg>
         <h2 id="chapter-title"></h2>
         <p class="chapter-sub" id="chapter-sub"></p>
-        <button id="chapter-ok" class="btn">Got it!</button>
+        <div class="btn-stack">
+          <button id="chapter-ok" class="btn">Got it!</button>
+          <button id="chapter-stay" class="btn outline hidden">Stay in Zen</button>
+        </div>
       </div>
     </div>
 
@@ -202,6 +205,19 @@
         <div class="intro-piece" id="intro-piece" aria-hidden="true"></div>
         <div id="intro-text"></div>
         <button id="intro-ok" class="btn">Got it</button>
+      </div>
+    </div>
+
+    <!-- No new rooms left to skip or go on to (text from replayNote in game.js) -->
+    <div id="replay-overlay" class="overlay hidden" role="dialog" aria-labelledby="replay-title">
+      <div class="overlay-content">
+        <h2 id="replay-title">No new rooms left</h2>
+        <div class="card-text">
+          <p id="replay-text"></p>
+          <p id="replay-goal"></p>
+          <p id="replay-zen">Or relax in <span class="control-text">Zen</span>: every room you solve earns a few points too.</p>
+        </div>
+        <button id="replay-ok" class="btn">Got it!</button>
       </div>
     </div>
 
@@ -247,10 +263,10 @@
       </div>
     </div>
 
-    <script src="version.js"></script>
-    <script src="rules.js"></script>
-    <script src="levels.js"></script>
-    <script src="zen.js"></script>
-    <script src="game.js"></script>
+    <script src="version.js?v=0.16.1"></script>
+    <script src="rules.js?v=0.16.1"></script>
+    <script src="levels.js?v=0.16.1"></script>
+    <script src="zen.js?v=0.16.1"></script>
+    <script src="game.js?v=0.16.1"></script>
   </body>
 </html>
