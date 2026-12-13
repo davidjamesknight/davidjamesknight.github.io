@@ -92,10 +92,10 @@ const zenOpen = () => localStorage.getItem("zenUnlocked") === "true" || finished
 const chapterSize = (n) => CHAPTERS[n].end - CHAPTERS[n].start;
 
 // Zen rooms earn a little too, so nobody is stuck for good at a castle they can't win enough
-// trophies for: this many points times the highest castle you've finished, which is half a
+// trophies for: this many points times the highest castle you've finished, which is a tenth of a
 // bronze there. (Not the highest open: Zen could then raise its own pay, and stand in for
 // playing the castles.) Kept as a running total ("zenPoints").
-const ZEN_POINTS = 5;
+const ZEN_POINTS = 1;
 let zenPoints = parseInt(localStorage.getItem("zenPoints"), 10) || 0;
 const zenPay = () => ZEN_POINTS * Math.max(1, finishedCastle());
 
